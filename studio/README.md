@@ -2,13 +2,15 @@
 
 ## Netlify
 
-When creating the site from this repository, set:
+The repository includes a root `netlify.toml` that configures these settings:
 
 - **Base directory:** `studio`
 - **Build command:** `npm ci && npm run build`
 - **Publish directory:** `dist`
 - **Environment variable:** `BPHONE_API_URL` = the Render API origin, such as `https://bphone-api.example.onrender.com` (do not append `/api`)
 - **Node version:** 22 or later
+
+The build publishes `studio/dist/index.html` at the Netlify site root, so opening the site URL loads BPhone Studio directly. Set `BPHONE_API_URL` in the Netlify site environment variables and redeploy after changing it.
 
 ## Vercel
 
