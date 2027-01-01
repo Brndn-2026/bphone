@@ -1,0 +1,52 @@
+{
+  "name": "bphone",
+  "version": "1.0.0",
+  "description": "",
+  "private": true,
+  "main": "dist/backend/src/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx watch backend/src/server.ts",
+    "start": "node dist/backend/src/server.js",
+    "test": "vitest run backend/tests",
+    "test:watch": "vitest backend/tests",
+    "java:build": "set \"JAVA_HOME=%CD%\\java\\jdk-21.0.12.1\"&& set \"PATH=%JAVA_HOME%\\bin;%PATH%\"&& java\\.portable-maven\\bin\\mvn.cmd -f java/pom.xml clean package",
+    "java:test": "set \"JAVA_HOME=%CD%\\java\\jdk-21.0.12.1\"&& set \"PATH=%JAVA_HOME%\\bin;%PATH%\"&& java\\.portable-maven\\bin\\mvn.cmd -f java/pom.xml test",
+    "mod:build": "set \"JAVA_HOME=%CD%\\java\\jdk-21.0.12.1\"&& set \"PATH=%JAVA_HOME%\\bin;%PATH%\"&& java\\.portable-maven\\bin\\mvn.cmd -f java/pom.xml -pl sdk -am package -DskipTests&& java\\gradle-8.12.1\\bin\\gradle.bat -p java/neoforge-mod build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Brndn-2026/bphone.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Brndn-2026/bphone/issues"
+  },
+  "homepage": "https://github.com/Brndn-2026/bphone#readme",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.2.0",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.6.12",
+    "@types/uuid": "^10.0.0",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

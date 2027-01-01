@@ -1,0 +1,6 @@
+backendUrl: "http://localhost:3000"
+serverName: "Minecraft Server"
+accountAccessToken: ""
+serverId: ""
+serverCredential: ""
+heartbeatMinutes: 5

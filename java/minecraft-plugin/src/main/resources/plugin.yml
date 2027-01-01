@@ -1,0 +1,16 @@
+name: BPhone
+main: com.bphone.plugin.BPhonePlugin
+version: 0.1.0
+api-version: "1.21"
+authors:
+  - BPhone
+description: Connects a Paper server to the BPhone backend
+commands:
+  bphone:
+    description: BPhone server management
+    usage: /bphone <status|register|heartbeat>
+    permission: bphone.admin
+permissions:
+  bphone.admin:
+    description: Allows management of the BPhone server connection
+    default: op

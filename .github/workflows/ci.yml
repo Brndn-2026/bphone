@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: mvn -f java/pom.xml test
+      - run: mvn -f java/pom.xml -pl sdk -am package -DskipTests
+
+      - uses: gradle/actions/setup-gradle@v4
+      - run: gradle -p java/neoforge-mod build
