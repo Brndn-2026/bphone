@@ -10,3 +10,4 @@
 - Added server credential-to-server-ID authorization enforcement.
 - Added browser-native Eaglercraft BPhone add-on with backend health and account session UI.
 - Enabled cross-origin browser API reads and corrected browser fetch binding for Eaglercraft.
+- Added contact requests and direct messaging APIs with Eaglercraft BMessages screens.

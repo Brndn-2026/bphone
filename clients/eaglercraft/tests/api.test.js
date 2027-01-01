@@ -45,6 +45,24 @@ describe("Eaglercraft BPhone API adapter", () => {
     await expect(api.health()).resolves.toEqual({ status: "ok" });
   });
 
+  it("uses authenticated contact and message endpoints", async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(200, { accessToken: "session-token" }))
+      .mockResolvedValueOnce(jsonResponse(200, { contacts: [] }))
+      .mockResolvedValueOnce(jsonResponse(201, { message: { content: "Hi" } }))
+      .mockResolvedValueOnce(jsonResponse(200, { messages: [] }));
+    const api = new BPhoneApi("https://bphone.example", fetchImpl);
+    await api.login("Alex", "not-stored");
+    await api.contacts();
+    await api.sendMessage("account/id", "Hi");
+    await api.messages("account/id");
+
+    expect(fetchImpl.mock.calls[1][0]).toBe("https://bphone.example/api/contacts");
+    expect(fetchImpl.mock.calls[2][0]).toBe("https://bphone.example/api/messages/account%2Fid");
+    expect(fetchImpl.mock.calls[2][1].headers.Authorization).toBe("Bearer session-token");
+    expect(fetchImpl.mock.calls[3][0]).toBe("https://bphone.example/api/messages/account%2Fid");
+  });
+
   it("reports backend errors with their HTTP status", async () => {
     const api = new BPhoneApi("https://bphone.example", vi.fn().mockResolvedValue(
       jsonResponse(503, { error: "Maintenance" })

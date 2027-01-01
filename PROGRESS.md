@@ -18,14 +18,14 @@
 - Server credential binding to registered server IDs
 - Browser-native Eaglercraft add-on with backend health, account sign-in, profile, and sign-out
 - Cross-origin browser health-check smoke test and fetch binding regression test
+- Contact requests, accepted relationships, direct messages, delivery status, and Eaglercraft BMessages screens
 
 ## Next
 
 - Resolve PostgreSQL/MySQL production database migration strategy
 - Add account and server audit events
 - Implement Minecraft identity linking
-- Implement messaging and contacts
-- Add messaging API and connect the client messaging app
-- Create the Paper plugin
+- Implement calls, signaling, and supported-client capability negotiation
+- Expand Paper plugin with LuckPerms, Vault, placeholders, and game information APIs
 - Implement applications and marketplace
 - Implement BPhone Studio

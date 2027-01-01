@@ -7,10 +7,12 @@ This is a browser-native add-on for Eaglercraft pages. It is not a Forge or NeoF
 - In-page phone launcher and responsive panel
 - Backend health display
 - Account sign-in, profile display, and sign-out
+- Contact requests, acceptance/removal, conversations, direct messages, and delivery status
+- Conversation refresh while its screen is open
 - Password fields are cleared after sign-in; access tokens remain in memory only
 - No external browser, third-party runtime, or client-provided permissions
 
-Messages, contacts, and game-specific integrations are not shown as functional yet because their backend APIs are not implemented.
+Calls, video calls, and game-specific integrations are not shown as functional yet because their backend APIs and capability support are not implemented.
 
 ## Include it in an Eaglercraft client build
 

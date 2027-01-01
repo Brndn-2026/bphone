@@ -48,6 +48,51 @@ export class BPhoneApi {
     return this.request("/api/auth/me", { authenticated: true });
   }
 
+  async contacts() {
+    return this.request("/api/contacts", { authenticated: true });
+  }
+
+  async addContact(username) {
+    return this.request("/api/contacts", {
+      method: "POST",
+      authenticated: true,
+      body: { username }
+    });
+  }
+
+  async acceptContact(contactId) {
+    return this.request(`/api/contacts/${encodeURIComponent(contactId)}/accept`, {
+      method: "POST",
+      authenticated: true,
+      body: {}
+    });
+  }
+
+  async removeContact(contactId) {
+    return this.request(`/api/contacts/${encodeURIComponent(contactId)}`, {
+      method: "DELETE",
+      authenticated: true
+    });
+  }
+
+  async conversations() {
+    return this.request("/api/messages/conversations", { authenticated: true });
+  }
+
+  async messages(contactAccountId) {
+    return this.request(`/api/messages/${encodeURIComponent(contactAccountId)}`, {
+      authenticated: true
+    });
+  }
+
+  async sendMessage(contactAccountId, content) {
+    return this.request(`/api/messages/${encodeURIComponent(contactAccountId)}`, {
+      method: "POST",
+      authenticated: true,
+      body: { content }
+    });
+  }
+
   async logout() {
     try {
       await this.request("/api/auth/logout", {

@@ -79,6 +79,38 @@ export function createDatabase(databasePath = ":memory:"): SqliteDatabase {
 
     CREATE INDEX IF NOT EXISTS idx_audit_account ON audit_log(account_id);
     CREATE INDEX IF NOT EXISTS idx_audit_server ON audit_log(server_id);
+
+    CREATE TABLE IF NOT EXISTS contacts (
+      id TEXT PRIMARY KEY,
+      from_account_id TEXT NOT NULL,
+      to_account_id TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('pending', 'accepted')),
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(from_account_id, to_account_id),
+      CHECK (from_account_id != to_account_id),
+      FOREIGN KEY (from_account_id) REFERENCES accounts(id) ON DELETE CASCADE,
+      FOREIGN KEY (to_account_id) REFERENCES accounts(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_contacts_to_status ON contacts(to_account_id, status);
+    CREATE INDEX IF NOT EXISTS idx_contacts_from_status ON contacts(from_account_id, status);
+
+    CREATE TABLE IF NOT EXISTS messages (
+      id TEXT PRIMARY KEY,
+      sender_account_id TEXT NOT NULL,
+      recipient_account_id TEXT NOT NULL,
+      content TEXT NOT NULL CHECK (length(content) BETWEEN 1 AND 2000),
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      delivered_at TEXT,
+      FOREIGN KEY (sender_account_id) REFERENCES accounts(id) ON DELETE CASCADE,
+      FOREIGN KEY (recipient_account_id) REFERENCES accounts(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_messages_conversation
+      ON messages(sender_account_id, recipient_account_id, created_at, id);
+    CREATE INDEX IF NOT EXISTS idx_messages_recipient_delivery
+      ON messages(recipient_account_id, delivered_at);
   `);
   return db;
 }

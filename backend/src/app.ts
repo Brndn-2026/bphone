@@ -7,6 +7,7 @@ import { createDatabase } from "./database";
 import { config } from "./config";
 import { createAuthRouter } from "./routes/auth";
 import { createServerRouter } from "./routes/servers";
+import { createMessagingRouter } from "./routes/messaging";
 
 export function createApp(db: SqliteDatabase = createDatabase(config.databasePath)) {
   const app = express();
@@ -25,6 +26,7 @@ export function createApp(db: SqliteDatabase = createDatabase(config.databasePat
   }), createAuthRouter(db));
 
   app.use("/api/servers", createServerRouter(db));
+  app.use("/api", createMessagingRouter(db));
   app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "bphone-backend" }));
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error(error);
