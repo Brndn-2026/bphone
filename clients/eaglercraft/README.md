@@ -8,11 +8,14 @@ This is a browser-native add-on for Eaglercraft pages. It is not a Forge or NeoF
 - Backend health display
 - Account sign-in, profile display, and sign-out
 - Contact requests, acceptance/removal, conversations, direct messages, and delivery status
+- Contact-scoped audio/video calls using browser WebRTC, authenticated offer/answer signaling, ICE candidate polling, and capability negotiation
 - Conversation refresh while its screen is open
 - Password fields are cleared after sign-in; access tokens remain in memory only
 - No external browser, third-party runtime, or client-provided permissions
 
-Calls, video calls, and game-specific integrations are not shown as functional yet because their backend APIs and capability support are not implemented.
+Calls require a secure browser context and microphone/camera permission. The client does not bundle third-party STUN/TURN endpoints; configure `window.BPHONE_ICE_SERVERS` with infrastructure you control if calls must traverse NATs. Without reachable ICE candidates, calls may only work on directly connected networks. Media is peer-to-peer and is not relayed or recorded by the BPhone backend.
+
+The browser advertises audio/video capability only when WebRTC and media capture APIs exist, and call invitations still require mutual BPhone contacts. An installed plugin/client may support signaling without advertising media capability.
 
 ## Include it in an Eaglercraft client build
 

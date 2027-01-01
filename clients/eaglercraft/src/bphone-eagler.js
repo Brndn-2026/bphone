@@ -16,6 +16,12 @@ function element(tag, attributes = {}, text = "") {
   return node;
 }
 
+function createClientId(cryptoApi) {
+  if (typeof cryptoApi.randomUUID === "function") return cryptoApi.randomUUID();
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function mount(api, documentRef = document) {
   if (documentRef.getElementById(WIDGET_ID)) return;
 
@@ -49,6 +55,14 @@ function mount(api, documentRef = document) {
   }, "Connecting…");
   const content = element("div", { className: "bphone-content" });
   let conversationTimer;
+  let callTimer;
+  let callPollInProgress = false;
+  let currentAccountId;
+  let activeCall;
+  const clientId = `eaglercraft-${createClientId(window.crypto)}`;
+  const mediaCallsAvailable = typeof window.RTCPeerConnection === "function"
+    && typeof navigator.mediaDevices?.getUserMedia === "function";
+  const iceServers = Array.isArray(window.BPHONE_ICE_SERVERS) ? window.BPHONE_ICE_SERVERS : [];
 
   header.append(title, close);
   panel.append(header, status, content);
@@ -58,6 +72,20 @@ function mount(api, documentRef = document) {
   const setStatus = (message, kind = "") => {
     status.textContent = message;
     status.dataset.kind = kind;
+  };
+  const clearCallTimer = () => {
+    if (callTimer) {
+      window.clearInterval(callTimer);
+      callTimer = undefined;
+    }
+  };
+  const stopActiveCall = () => {
+    if (!activeCall) return;
+    activeCall.peerConnection?.close();
+    activeCall.localStream?.getTracks().forEach((track) => track.stop());
+    if (activeCall.remoteVideo) activeCall.remoteVideo.srcObject = null;
+    if (activeCall.localVideo) activeCall.localVideo.srcObject = null;
+    activeCall = undefined;
   };
   const clearConversationTimer = () => {
     if (conversationTimer) {
@@ -72,6 +100,13 @@ function mount(api, documentRef = document) {
   };
   const showLogin = () => {
     clearConversationTimer();
+    clearCallTimer();
+    const callId = activeCall?.callId;
+    if (callId && api.accessToken) {
+      api.endCall(callId).catch((error) => console.error("Could not end BPhone call", error));
+    }
+    stopActiveCall();
+    currentAccountId = undefined;
     content.replaceChildren();
     const form = element("form", { className: "bphone-login" });
     const identity = element("input", {
@@ -114,7 +149,22 @@ function mount(api, documentRef = document) {
     setStatus("Loading account…");
     try {
       const { account } = await api.profile();
-      setStatus("Signed in", "success");
+      currentAccountId = account.id;
+      let capabilitiesRegistered = false;
+      if (mediaCallsAvailable) {
+        try {
+          await api.registerCapabilities({
+            clientId,
+            clientType: "eaglercraft",
+            clientVersion: "0.1.0",
+            features: ["calls.signaling.v1", "calls.audio", "calls.video"]
+          });
+          capabilitiesRegistered = true;
+        } catch (error) {
+          setStatus(`Signed in; calls unavailable: ${errorMessage(error)}`, "error");
+        }
+      }
+      if (capabilitiesRegistered || !mediaCallsAvailable) setStatus("Signed in", "success");
       content.replaceChildren();
       content.append(
         element("p", { className: "bphone-account" }, account.display_name || account.username),
@@ -130,6 +180,9 @@ function mount(api, documentRef = document) {
       const logout = element("button", { type: "button" }, "Sign out");
       logout.addEventListener("click", async () => {
         logout.disabled = true;
+        if (activeCall?.callId) await api.endCall(activeCall.callId).catch(() => {});
+        stopActiveCall();
+        clearCallTimer();
         try {
           await api.logout();
         } catch (error) {
@@ -141,6 +194,7 @@ function mount(api, documentRef = document) {
         showLogin();
       });
       content.append(logout);
+      if (capabilitiesRegistered) startCallPolling();
     } catch (error) {
       api.accessToken = null;
       setStatus(errorMessage(error), "error");
@@ -199,7 +253,19 @@ function mount(api, documentRef = document) {
             username: contact.username,
             displayName: contact.display_name
           }));
-          row.append(message);
+          const audioCall = element("button", { type: "button" }, "Audio");
+          audioCall.addEventListener("click", () => startCall({
+            accountId: contact.contact_account_id,
+            username: contact.username,
+            displayName: contact.display_name
+          }, "audio"));
+          const videoCall = element("button", { type: "button" }, "Video");
+          videoCall.addEventListener("click", () => startCall({
+            accountId: contact.contact_account_id,
+            username: contact.username,
+            displayName: contact.display_name
+          }, "video"));
+          row.append(message, audioCall, videoCall);
         } else if (contact.direction === "incoming") {
           const accept = element("button", { type: "button" }, "Accept");
           accept.addEventListener("click", async () => {
@@ -324,6 +390,279 @@ function mount(api, documentRef = document) {
     await loadMessages();
     conversationTimer = window.setInterval(loadMessages, 5000);
   };
+
+  const startCallPolling = () => {
+    clearCallTimer();
+    callTimer = window.setInterval(pollCalls, 2000);
+    void pollCalls();
+  };
+
+  const showCallScreen = (record, incoming = false) => {
+    content.replaceChildren(
+      element("p", { className: "bphone-account" },
+        record.contact.displayName || record.contact.username),
+      element("p", { className: "bphone-call-state" },
+        incoming ? `Incoming ${record.callType} call` : `Starting ${record.callType} call…`)
+    );
+    const media = element("div", { className: "bphone-call-media" });
+    const remoteVideo = element("video", {
+      className: "bphone-remote-video",
+      autoplay: "",
+      playsinline: ""
+    });
+    const localVideo = element("video", {
+      className: "bphone-local-video",
+      autoplay: "",
+      playsinline: "",
+      muted: ""
+    });
+    media.append(remoteVideo, localVideo);
+    content.append(media);
+    record.remoteVideo = remoteVideo;
+    record.localVideo = localVideo;
+    if (record.remoteStream) remoteVideo.srcObject = record.remoteStream;
+    if (record.localStream) localVideo.srcObject = record.localStream;
+
+    if (incoming) {
+      const actions = element("div", { className: "bphone-call-actions" });
+      const accept = element("button", { type: "button" }, "Answer");
+      accept.addEventListener("click", () => answerCall(record.call));
+      const decline = element("button", { className: "bphone-decline", type: "button" }, "Decline");
+      decline.addEventListener("click", () => declineCall(record.call));
+      actions.append(accept, decline);
+      content.append(actions);
+    } else {
+      const hangup = element("button", { className: "bphone-decline", type: "button" }, "Hang up");
+      hangup.addEventListener("click", hangUp);
+      content.append(hangup);
+    }
+  };
+
+  const peerConnectionFor = (record) => {
+    const peerConnection = new window.RTCPeerConnection({ iceServers });
+    record.peerConnection = peerConnection;
+    for (const track of record.localStream.getTracks()) {
+      peerConnection.addTrack(track, record.localStream);
+    }
+    peerConnection.onicecandidate = (event) => {
+      if (!event.candidate?.candidate || activeCall !== record) return;
+      const candidate = event.candidate.toJSON();
+      if (!record.callId || !record.accepted) {
+        record.localCandidates.push(candidate);
+      } else {
+        api.sendIceCandidate(record.callId, candidate).catch((error) => {
+          setStatus(errorMessage(error), "error");
+        });
+      }
+    };
+    peerConnection.ontrack = (event) => {
+      if (activeCall !== record) return;
+      record.remoteStream = event.streams[0];
+      if (record.remoteVideo) record.remoteVideo.srcObject = record.remoteStream;
+    };
+    return peerConnection;
+  };
+
+  const flushLocalCandidates = async (record) => {
+    const candidates = record.localCandidates.splice(0);
+    for (const candidate of candidates) {
+      await api.sendIceCandidate(record.callId, candidate);
+    }
+  };
+
+  const applyRemoteCandidates = async (record) => {
+    const pending = record.remoteCandidates.splice(0);
+    for (const candidate of pending) {
+      await record.peerConnection.addIceCandidate(new window.RTCIceCandidate(candidate));
+    }
+  };
+
+  const startCall = async (contact, callType) => {
+    if (!mediaCallsAvailable) {
+      setStatus("Voice calls require a secure browser context with media support.", "error");
+      return;
+    }
+    if (activeCall) {
+      setStatus("Finish the current call first.", "error");
+      return;
+    }
+    try {
+      const negotiation = await api.negotiateCapabilities(contact.accountId, clientId);
+      const requiredFeature = callType === "audio" ? "calls.audio" : "calls.video";
+      if (!negotiation.features.includes(requiredFeature)
+          || !negotiation.features.includes("calls.signaling.v1")) {
+        throw new Error("This contact has no compatible client for that call type.");
+      }
+      const localStream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: callType === "video"
+      });
+      const record = {
+        contact,
+        callType,
+        localStream,
+        localCandidates: [],
+        remoteCandidates: [],
+        lastCandidateId: 0,
+        accepted: false,
+        initiator: true
+      };
+      activeCall = record;
+      showCallScreen(record);
+      const peerConnection = peerConnectionFor(record);
+      const offer = await peerConnection.createOffer();
+      await peerConnection.setLocalDescription(offer);
+      const result = await api.createCall(
+        contact.accountId,
+        clientId,
+        callType,
+        peerConnection.localDescription.sdp
+      );
+      record.callId = result.call.id;
+      setStatus(`Calling ${contact.displayName || contact.username}…`, "success");
+    } catch (error) {
+      const failedCallId = activeCall?.callId;
+      stopActiveCall();
+      if (failedCallId) {
+        await api.endCall(failedCallId).catch((cleanupError) => {
+          console.error("Could not end failed BPhone call", cleanupError);
+        });
+      }
+      setStatus(errorMessage(error), "error");
+      await showContacts();
+    }
+  };
+
+  const answerCall = async (call) => {
+    const record = activeCall;
+    if (!record || record.callId !== call.id) return;
+    try {
+      record.localStream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: record.callType === "video"
+      });
+      showCallScreen(record);
+      const peerConnection = peerConnectionFor(record);
+      await peerConnection.setRemoteDescription({ type: "offer", sdp: call.offer_sdp });
+      await applyRemoteCandidates(record);
+      const answer = await peerConnection.createAnswer();
+      await peerConnection.setLocalDescription(answer);
+      await api.answerCall(call.id, true, clientId, peerConnection.localDescription.sdp);
+      record.accepted = true;
+      setStatus("Call connected", "success");
+      await flushLocalCandidates(record);
+    } catch (error) {
+      const cleanup = record.accepted
+        ? api.endCall(call.id)
+        : api.answerCall(call.id, false);
+      await cleanup.catch((cleanupError) => {
+        console.error("Could not clean up failed BPhone call", cleanupError);
+      });
+      stopActiveCall();
+      setStatus(errorMessage(error), "error");
+      await showContacts();
+    }
+  };
+
+  const declineCall = async (call) => {
+    try {
+      await api.answerCall(call.id, false);
+      setStatus("Call declined");
+    } catch (error) {
+      setStatus(errorMessage(error), "error");
+    }
+    stopActiveCall();
+    await showContacts();
+  };
+
+  const pollCallCandidates = async (record) => {
+    if (!record.accepted || !record.callId) return;
+    const { candidates } = await api.iceCandidates(record.callId, record.lastCandidateId);
+    for (const signal of candidates) {
+      record.lastCandidateId = Math.max(record.lastCandidateId, signal.id);
+      if (record.peerConnection.remoteDescription) {
+        await record.peerConnection.addIceCandidate(
+          new window.RTCIceCandidate(signal.candidate)
+        );
+      } else {
+        record.remoteCandidates.push(signal.candidate);
+      }
+    }
+  };
+
+  const pollCalls = async () => {
+    if (callPollInProgress || !api.accessToken || !currentAccountId) return;
+    callPollInProgress = true;
+    try {
+      const { calls } = await api.calls();
+      if (activeCall?.callId) {
+        const current = calls.find((call) => call.id === activeCall.callId);
+        if (!current) {
+          stopActiveCall();
+          setStatus("Call ended");
+          await showContacts();
+          return;
+        }
+        if (current.status === "accepted" && activeCall.initiator
+            && current.answer_sdp && !activeCall.peerConnection.remoteDescription) {
+          await activeCall.peerConnection.setRemoteDescription({
+            type: "answer",
+            sdp: current.answer_sdp
+          });
+          activeCall.accepted = true;
+          await applyRemoteCandidates(activeCall);
+          await flushLocalCandidates(activeCall);
+          setStatus("Call connected", "success");
+        } else if (current.status === "accepted" && !activeCall.initiator) {
+          activeCall.accepted = true;
+        }
+        await pollCallCandidates(activeCall);
+        return;
+      }
+      if (activeCall) return;
+      const incoming = calls.find((call) =>
+        call.status === "ringing" && call.recipient_account_id === currentAccountId);
+      if (incoming) {
+        const contact = {
+          accountId: incoming.caller_account_id,
+          username: incoming.caller_username,
+          displayName: incoming.caller_username
+        };
+        activeCall = {
+          callId: incoming.id,
+          call: incoming,
+          contact,
+          callType: incoming.call_type,
+          localCandidates: [],
+          remoteCandidates: [],
+          lastCandidateId: 0,
+          accepted: false,
+          initiator: false
+        };
+        showCallScreen(activeCall, true);
+        setStatus(`Incoming ${incoming.call_type} call`, "success");
+      }
+    } catch (error) {
+      setStatus(errorMessage(error), "error");
+    } finally {
+      callPollInProgress = false;
+    }
+  };
+
+  const hangUp = async () => {
+    const callId = activeCall?.callId;
+    stopActiveCall();
+    if (callId) {
+      try {
+        await api.endCall(callId);
+      } catch (error) {
+        setStatus(errorMessage(error), "error");
+      }
+    }
+    setStatus("Call ended");
+    await showContacts();
+  };
+
   const setOpen = (open) => {
     panel.hidden = !open;
     launcher.setAttribute("aria-expanded", String(open));
@@ -342,13 +681,22 @@ function mount(api, documentRef = document) {
   return {
     open: () => setOpen(true),
     close: () => setOpen(false),
-    destroy: () => root.remove()
+    destroy: () => {
+      clearConversationTimer();
+      clearCallTimer();
+      const callId = activeCall?.callId;
+      if (callId && api.accessToken) {
+        api.endCall(callId).catch((error) => console.error("Could not end BPhone call", error));
+      }
+      stopActiveCall();
+      root.remove();
+    }
   };
 }
 
 function errorMessage(error) {
   if (error instanceof BPhoneApiError) return error.message;
-  return "Unexpected BPhone client error";
+  return error instanceof Error ? error.message : "Unexpected BPhone client error";
 }
 
 export function installBPhone(options = {}) {
@@ -375,7 +723,6 @@ export function installBPhone(options = {}) {
       open: widget.open,
       close: widget.close,
       destroy: () => {
-        clearConversationTimer();
         widget.destroy();
         delete window[GLOBAL_NAME];
       }

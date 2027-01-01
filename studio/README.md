@@ -1,0 +1,25 @@
+# BPhone Studio on Netlify or Vercel
+
+## Netlify
+
+When creating the site from this repository, set:
+
+- **Base directory:** `studio`
+- **Build command:** `npm ci && npm run build`
+- **Publish directory:** `dist`
+- **Environment variable:** `BPHONE_API_URL` = the Render API origin, such as `https://bphone-api.example.onrender.com` (do not append `/api`)
+- **Node version:** 22 or later
+
+## Vercel
+
+Import the repository, set the project **Root Directory** to `studio`, and configure `BPHONE_API_URL` to the Render API origin above.
+
+The static build bundles the Supabase browser SDK and embeds the public API origin. No Supabase service-role key belongs in the site configuration.
+
+## Finish provider configuration
+
+1. In Render, set `CORS_ORIGIN` to your deployed site origin (for example, `https://your-site.netlify.app`) so the browser can call the API.
+2. In Supabase Auth URL settings, set the deployed site as the Site URL and add its root URL as a redirect URL. Add `http://localhost:3000/studio/` for the backend-hosted local Studio.
+3. Configure GitHub as a Supabase Auth provider using Supabase's displayed OAuth callback URL. The callback URL is the Supabase Auth URL, not your Netlify/Vercel URL.
+
+For local development, `npm run dev` from the repository root still serves Studio at `http://localhost:3000/studio`; it calls the API on the same origin.

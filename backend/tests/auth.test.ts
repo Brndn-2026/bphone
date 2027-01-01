@@ -83,6 +83,28 @@ describe("BPhone backend", () => {
     expect(weak.status).toBe(400);
   });
 
+  it("rejects an expired access session and refresh token", async () => {
+    const started = await startTestServer();
+    server = started.server;
+    const registered = await post(started.baseUrl, "/api/auth/register", {
+      username: "expired",
+      email: "expired@example.com",
+      password: "A-secure-password-123"
+    });
+    started.db.prepare("UPDATE sessions SET expires_at = ? WHERE account_id = ?")
+      .run(new Date(Date.now() - 60_000).toISOString(), registered.body.account.id);
+
+    const profile = await fetch(`${started.baseUrl}/api/auth/me`, {
+      headers: { authorization: `Bearer ${registered.body.accessToken}` }
+    });
+    expect(profile.status).toBe(401);
+
+    const refresh = await post(started.baseUrl, "/api/auth/refresh", {
+      refreshToken: registered.body.refreshToken
+    });
+    expect(refresh.status).toBe(401);
+  });
+
   it("registers a server and accepts server heartbeat credentials", async () => {
     const started = await startTestServer();
     server = started.server;
@@ -127,5 +149,21 @@ describe("BPhone backend", () => {
     expect(response.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
     expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3170");
     expect(await response.json()).toEqual({ status: "ok", service: "bphone-backend" });
+  });
+
+  it("exposes only the public website auth configuration", async () => {
+    const started = await startTestServer();
+    server = started.server;
+    const response = await fetch(`${started.baseUrl}/api/auth/web/config`);
+    const body = await response.json() as { enabled: boolean; supabaseUrl?: string; supabaseAnonKey?: string };
+    expect(response.status).toBe(200);
+    expect(typeof body.enabled).toBe("boolean");
+    if (body.enabled) {
+      expect(body.supabaseUrl).toMatch(/^https:\/\//);
+      expect(body.supabaseAnonKey).toBeTypeOf("string");
+    }
+
+    const bootstrap = await post(started.baseUrl, "/api/auth/web/bootstrap", {});
+    expect(bootstrap.status).toBe(401);
   });
 });

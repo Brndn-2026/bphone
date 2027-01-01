@@ -142,6 +142,14 @@
   width: 100%;
 }
 
+#bphone-eaglercraft-widget .bphone-contact {
+  flex-wrap: wrap;
+}
+
+#bphone-eaglercraft-widget .bphone-contact button {
+  flex: 1;
+}
+
 #bphone-eaglercraft-widget .bphone-contact-status,
 #bphone-eaglercraft-widget .bphone-conversation span {
   color: #aab4c5;
@@ -155,6 +163,7 @@
 
 #bphone-eaglercraft-widget .bphone-contact .bphone-remove {
   background: #414b5e;
+  flex: 0 0 30px;
   font-size: 18px;
   min-width: 30px;
 }
@@ -230,4 +239,47 @@
 #bphone-eaglercraft-widget .bphone-muted {
   color: #aab4c5;
   margin: 4px 0 12px;
+}
+
+#bphone-eaglercraft-widget .bphone-call-media {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+#bphone-eaglercraft-widget .bphone-remote-video {
+  background: #070a0f;
+  border: 1px solid #303a4d;
+  border-radius: 9px;
+  min-height: 120px;
+  max-height: 200px;
+  object-fit: contain;
+  width: 100%;
+}
+
+#bphone-eaglercraft-widget .bphone-local-video {
+  background: #070a0f;
+  border: 1px solid #303a4d;
+  border-radius: 9px;
+  max-height: 72px;
+  object-fit: cover;
+  width: 96px;
+}
+
+#bphone-eaglercraft-widget .bphone-call-actions {
+  display: flex;
+  gap: 8px;
+}
+
+#bphone-eaglercraft-widget .bphone-call-actions button {
+  flex: 1;
+}
+
+#bphone-eaglercraft-widget .bphone-decline {
+  background: #a8324b;
+}
+
+#bphone-eaglercraft-widget .bphone-call-state {
+  color: #b7c8e8;
+  margin: 4px 0;
 }

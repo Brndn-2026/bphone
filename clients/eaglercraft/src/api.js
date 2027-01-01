@@ -93,6 +93,67 @@ export class BPhoneApi {
     });
   }
 
+  async registerCapabilities(client) {
+    return this.request("/api/capabilities", {
+      method: "POST",
+      authenticated: true,
+      body: client
+    });
+  }
+
+  async negotiateCapabilities(peerAccountId, clientId) {
+    return this.request("/api/capabilities/negotiate", {
+      method: "POST",
+      authenticated: true,
+      body: { peerAccountId, clientId }
+    });
+  }
+
+  async calls() {
+    return this.request("/api/calls", { authenticated: true });
+  }
+
+  async createCall(recipientAccountId, clientId, callType, offerSdp) {
+    return this.request("/api/calls", {
+      method: "POST",
+      authenticated: true,
+      body: { recipientAccountId, clientId, callType, offerSdp }
+    });
+  }
+
+  async answerCall(callId, accepted, clientId, answerSdp) {
+    const body = { accepted };
+    if (clientId) body.clientId = clientId;
+    if (answerSdp) body.answerSdp = answerSdp;
+    return this.request(`/api/calls/${encodeURIComponent(callId)}/answer`, {
+      method: "POST",
+      authenticated: true,
+      body
+    });
+  }
+
+  async sendIceCandidate(callId, candidate) {
+    return this.request(`/api/calls/${encodeURIComponent(callId)}/candidates`, {
+      method: "POST",
+      authenticated: true,
+      body: candidate
+    });
+  }
+
+  async iceCandidates(callId, afterId = 0) {
+    return this.request(`/api/calls/${encodeURIComponent(callId)}/candidates?after=${afterId}`, {
+      authenticated: true
+    });
+  }
+
+  async endCall(callId) {
+    return this.request(`/api/calls/${encodeURIComponent(callId)}/end`, {
+      method: "POST",
+      authenticated: true,
+      body: {}
+    });
+  }
+
   async logout() {
     try {
       await this.request("/api/auth/logout", {

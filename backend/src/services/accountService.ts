@@ -1,8 +1,10 @@
 import bcrypt from "bcryptjs";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import jwt, { SignOptions } from "jsonwebtoken";
-import type { SqliteDatabase } from "../database";
+import type { DatabaseAdapter } from "../storage";
 import { config } from "../config";
+import { AuditService } from "./auditService";
+import { isUniqueConstraintError } from "../storage";
 
 export interface Account {
   id: string;
@@ -25,7 +27,11 @@ function hashToken(token: string): string {
 }
 
 export class AccountService {
-  constructor(private db: SqliteDatabase) {}
+  private audit: AuditService;
+
+  constructor(private db: DatabaseAdapter) {
+    this.audit = new AuditService(db);
+  }
 
   async register(username: string, email: string, password: string, displayName?: string) {
     const normalizedUsername = username.trim();
@@ -37,42 +43,48 @@ export class AccountService {
     const passwordHash = await bcrypt.hash(password, 12);
     const id = randomUUID();
     try {
-      this.db.prepare(`
+      await this.db.run(`
         INSERT INTO accounts (id, username, email, password_hash, display_name)
         VALUES (?, ?, ?, ?, ?)
-      `).run(id, normalizedUsername, normalizedEmail, passwordHash, displayName?.trim() || normalizedUsername);
+      `, id, normalizedUsername, normalizedEmail, passwordHash, displayName?.trim() || normalizedUsername);
     } catch (error: unknown) {
-      if (error instanceof Error && error.message.includes("UNIQUE")) {
+      if (isUniqueConstraintError(error)) {
         throw new Error("Username or email is already registered");
       }
       throw error;
     }
+    await this.audit.record("account.registered", {
+      accountId: id,
+      metadata: { username: normalizedUsername }
+    });
     return this.createSession(id);
   }
 
   async login(usernameOrEmail: string, password: string) {
     const identity = usernameOrEmail.trim();
-    const account = this.db.prepare(`
+    const account = await this.db.get<Account & { password_hash: string }>(`
       SELECT * FROM accounts
-      WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE
-    `).get(identity, identity.toLowerCase()) as (Account & { password_hash: string }) | undefined;
+      WHERE LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)
+    `, identity, identity);
 
     if (!account || !(await bcrypt.compare(password, account.password_hash))) {
       throw new Error("Invalid credentials");
     }
+    await this.audit.record("account.login.succeeded", { accountId: account.id });
     return this.createSession(account.id);
   }
 
-  createSession(accountId: string) {
+  async createSession(accountId: string) {
     const sessionId = randomUUID();
     const refreshToken = randomBytes(48).toString("base64url");
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    this.db.prepare(`
+    await this.db.run(`
       INSERT INTO sessions (id, account_id, refresh_token_hash, expires_at)
       VALUES (?, ?, ?, ?)
-    `).run(sessionId, accountId, hashToken(refreshToken), expiresAt);
+    `, sessionId, accountId, hashToken(refreshToken), expiresAt);
+    await this.audit.record("account.session.created", { accountId });
 
-    const account = this.getAccount(accountId);
+    const account = await this.getAccount(accountId);
     if (!account) throw new Error("Account not found");
     const accessToken = jwt.sign(
       { sub: accountId, sid: sessionId },
@@ -82,58 +94,68 @@ export class AccountService {
     return { account, accessToken, refreshToken, expiresAt };
   }
 
-  getAccount(accountId: string): Account | undefined {
-    return this.db.prepare(`
+  getAccount(accountId: string) {
+    return this.db.get<Account>(`
       SELECT id, username, email, display_name, created_at
       FROM accounts WHERE id = ?
-    `).get(accountId) as Account | undefined;
+    `, accountId);
   }
 
-  revokeSession(sessionId: string) {
-    this.db.prepare(`
+  async revokeSession(sessionId: string) {
+    const result = await this.db.run(`
       UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP
       WHERE id = ? AND revoked_at IS NULL
-    `).run(sessionId);
+    `, sessionId);
+    if (result.changes > 0) {
+      const session = await this.db.get<{ account_id: string }>(
+        "SELECT account_id FROM sessions WHERE id = ?",
+        sessionId
+      );
+      if (session) await this.audit.record("account.session.revoked", { accountId: session.account_id });
+    }
   }
 
-  refreshSession(refreshToken: string) {
-    const session = this.db.prepare(`
+  async refreshSession(refreshToken: string) {
+    const session = await this.db.get<Session>(`
       SELECT * FROM sessions
-      WHERE refresh_token_hash = ? AND revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP
-    `).get(hashToken(refreshToken)) as Session | undefined;
+      WHERE refresh_token_hash = ? AND revoked_at IS NULL AND expires_at > ?
+    `, hashToken(refreshToken), new Date().toISOString());
     if (!session) throw new Error("Refresh session is invalid or expired");
-    this.revokeSession(session.id);
+    await this.revokeSession(session.id);
     return this.createSession(session.account_id);
   }
 
   async requestRecovery(email: string) {
-    const account = this.db.prepare(`
-      SELECT id FROM accounts WHERE email = ? COLLATE NOCASE
-    `).get(email.trim().toLowerCase()) as { id: string } | undefined;
+    const account = await this.db.get<{ id: string }>(
+      "SELECT id FROM accounts WHERE LOWER(email) = LOWER(?)",
+      email.trim()
+    );
     if (!account) return; // Do not disclose whether an account exists.
 
     const recoveryToken = randomBytes(32).toString("base64url");
-    this.db.prepare(`
+    await this.db.run(`
       UPDATE accounts
       SET recovery_token_hash = ?, recovery_expires_at = ?
       WHERE id = ?
-    `).run(hashToken(recoveryToken), new Date(Date.now() + 60 * 60 * 1000).toISOString(), account.id);
+    `, hashToken(recoveryToken), new Date(Date.now() + 60 * 60 * 1000).toISOString(), account.id);
+    await this.audit.record("account.password_recovery.requested", { accountId: account.id });
     return recoveryToken;
   }
 
   async resetPassword(recoveryToken: string, newPassword: string) {
     if (newPassword.length < 12) throw new Error("Password must be at least 12 characters");
-    const account = this.db.prepare(`
+    const account = await this.db.get<{ id: string }>(`
       SELECT id FROM accounts
-      WHERE recovery_token_hash = ? AND recovery_expires_at > CURRENT_TIMESTAMP
-    `).get(hashToken(recoveryToken)) as { id: string } | undefined;
+      WHERE recovery_token_hash = ? AND recovery_expires_at > ?
+    `, hashToken(recoveryToken), new Date().toISOString());
     if (!account) throw new Error("Recovery token is invalid or expired");
 
-    this.db.prepare(`
+    await this.db.run(`
       UPDATE accounts
       SET password_hash = ?, recovery_token_hash = NULL, recovery_expires_at = NULL,
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(await bcrypt.hash(newPassword, 12), account.id);
+    `, await bcrypt.hash(newPassword, 12), account.id);
+    await this.audit.record("account.password.reset", { accountId: account.id });
   }
 }

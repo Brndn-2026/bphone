@@ -5,12 +5,18 @@ api-version: "1.21"
 authors:
   - BPhone
 description: Connects a Paper server to the BPhone backend
+softdepend:
+  - LuckPerms
+  - Vault
+  - PlaceholderAPI
 commands:
   bphone:
     description: BPhone server management
-    usage: /bphone <status|register|heartbeat>
-    permission: bphone.admin
+    usage: /bphone <status|register|heartbeat|info|player|link>
 permissions:
   bphone.admin:
     description: Allows management of the BPhone server connection
     default: op
+  bphone.link:
+    description: Allows players to link their Minecraft identity to BPhone
+    default: true

@@ -63,6 +63,46 @@ describe("Eaglercraft BPhone API adapter", () => {
     expect(fetchImpl.mock.calls[3][0]).toBe("https://bphone.example/api/messages/account%2Fid");
   });
 
+  it("uses authenticated capability and call-signaling endpoints", async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(200, { accessToken: "call-token" }))
+      .mockResolvedValueOnce(jsonResponse(200, { registered: true }))
+      .mockResolvedValueOnce(jsonResponse(200, { features: ["calls.audio"] }))
+      .mockResolvedValueOnce(jsonResponse(200, { calls: [] }))
+      .mockResolvedValueOnce(jsonResponse(201, { call: { id: "call-id" } }))
+      .mockResolvedValueOnce(jsonResponse(200, { call: { status: "accepted" } }))
+      .mockResolvedValueOnce(jsonResponse(201, { signalId: 1 }))
+      .mockResolvedValueOnce(jsonResponse(200, { candidates: [] }))
+      .mockResolvedValueOnce(jsonResponse(200, { ended: true }));
+    const api = new BPhoneApi("https://bphone.example", fetchImpl);
+    await api.login("Alex", "not-stored");
+    await api.registerCapabilities({
+      clientId: "browser-a",
+      clientType: "eaglercraft",
+      clientVersion: "0.1.0",
+      features: ["calls.audio"]
+    });
+    await api.negotiateCapabilities("peer-id", "browser-a");
+    await api.calls();
+    await api.createCall("peer-id", "browser-a", "audio", "offer-sdp");
+    await api.answerCall("call-id", true, "browser-a", "answer-sdp");
+    await api.sendIceCandidate("call-id", { candidate: "candidate" });
+    await api.iceCandidates("call-id", 1);
+    await api.endCall("call-id");
+
+    expect(fetchImpl.mock.calls[1][0]).toBe("https://bphone.example/api/capabilities");
+    expect(fetchImpl.mock.calls[2][0]).toBe("https://bphone.example/api/capabilities/negotiate");
+    expect(fetchImpl.mock.calls[3][0]).toBe("https://bphone.example/api/calls");
+    expect(fetchImpl.mock.calls[4][0]).toBe("https://bphone.example/api/calls");
+    expect(fetchImpl.mock.calls[4][1].body).toContain('"callType":"audio"');
+    expect(fetchImpl.mock.calls[5][0]).toBe("https://bphone.example/api/calls/call-id/answer");
+    expect(fetchImpl.mock.calls[5][1].body).toContain('"answerSdp":"answer-sdp"');
+    expect(fetchImpl.mock.calls[6][0]).toBe("https://bphone.example/api/calls/call-id/candidates");
+    expect(fetchImpl.mock.calls[7][0]).toBe("https://bphone.example/api/calls/call-id/candidates?after=1");
+    expect(fetchImpl.mock.calls[8][0]).toBe("https://bphone.example/api/calls/call-id/end");
+    expect(fetchImpl.mock.calls[8][1].headers.Authorization).toBe("Bearer call-token");
+  });
+
   it("reports backend errors with their HTTP status", async () => {
     const api = new BPhoneApi("https://bphone.example", vi.fn().mockResolvedValue(
       jsonResponse(503, { error: "Maintenance" })
