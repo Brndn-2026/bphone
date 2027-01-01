@@ -34,21 +34,23 @@ const textBlockSchema = z.object({
 
 const buttonBlockSchema = z.object({
   type: z.literal("button"),
-  label: z.string().trim().min(1).max(64),
+  label: z.string().min(1).max(64),
   action: z.discriminatedUnion("type", [navigateActionSchema, nativeActionSchema])
 }).strict();
 
-const modernManifestSchema = z.object({
+const modernManifestInputSchema = z.object({
   schemaVersion: z.literal(2),
   permissions: z.array(appPermissionSchema).max(appPermissionIds.length),
   pages: z.array(z.object({
     id: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(40),
-    title: z.string().trim().min(1).max(80),
+    title: z.string().min(1).max(80),
     blocks: z.array(z.discriminatedUnion("type", [textBlockSchema, buttonBlockSchema]))
       .min(1)
       .max(24)
   }).strict()).min(1).max(12)
-}).strict()
+}).strict();
+
+const modernManifestSchema = modernManifestInputSchema
   .superRefine((manifest, context) => {
     const pageIds = new Set(manifest.pages.map(page => page.id));
     if (pageIds.size !== manifest.pages.length) {
@@ -57,9 +59,23 @@ const modernManifestSchema = z.object({
 
     const requiredPermissions = new Set<typeof appPermissionIds[number]>();
     for (const [pageIndex, page] of manifest.pages.entries()) {
+      if (!page.title.trim()) {
+        context.addIssue({
+          code: "custom",
+          path: ["pages", pageIndex, "title"],
+          message: "Page title cannot be blank"
+        });
+      }
       let actionButtons = 0;
       for (const [blockIndex, block] of page.blocks.entries()) {
         if (block.type !== "button") continue;
+        if (!block.label.trim()) {
+          context.addIssue({
+            code: "custom",
+            path: ["pages", pageIndex, "blocks", blockIndex, "label"],
+            message: "Button label cannot be blank"
+          });
+        }
         actionButtons++;
         if (actionButtons > 4) {
           context.addIssue({
@@ -115,6 +131,10 @@ const modernManifestSchema = z.object({
     ...manifest,
     pages: manifest.pages.map(page => ({
       ...page,
+      title: page.title.trim(),
+      blocks: page.blocks.map(block => block.type === "button"
+        ? { ...block, label: block.label.trim() }
+        : block),
       body: page.blocks
         .flatMap(block => block.type === "text" ? [block.text] : [])
         .join("\n")
@@ -122,7 +142,15 @@ const modernManifestSchema = z.object({
   }));
 
 export const appManifestSchema = z.union([legacyManifestSchema, modernManifestSchema]);
+export const generatedAppDraftSchema = z.object({
+  slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).min(3).max(48),
+  name: z.string().min(2).max(80),
+  description: z.string().min(1).max(500),
+  version: z.string().regex(/^\d+\.\d+\.\d+$/).max(32),
+  manifest: modernManifestInputSchema
+}).strict();
 export type AppManifest = z.infer<typeof appManifestSchema>;
+export type GeneratedAppDraft = z.infer<typeof generatedAppDraftSchema>;
 export type AppPermission = typeof appPermissionIds[number];
 
 export const appActionSchema = z.discriminatedUnion("action", [

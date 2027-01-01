@@ -97,6 +97,24 @@
             </div>
             <span class="editor-status"><span></span> BPhone runtime</span>
           </div>
+          <section class="copilot-builder" aria-labelledby="copilot-title">
+            <div>
+              <p class="eyebrow">AI app builder</p>
+              <h2 id="copilot-title">Start with GitHub Copilot</h2>
+              <p>Describe your app idea. Copilot will create a draft for you to review in the editor.</p>
+            </div>
+            <div class="field-group">
+              <label for="app-idea">What should the app do?</label>
+              <textarea id="app-idea" maxlength="1200" rows="3" placeholder="For example: Make a home screen with a welcome message and a button to show my BPhone profile."></textarea>
+            </div>
+            <div class="actions">
+              <button id="connect-copilot" class="secondary" type="button">Connect GitHub</button>
+              <button id="disconnect-copilot" class="secondary hidden" type="button">Disconnect Copilot</button>
+              <button id="generate-app" type="button" disabled>Generate draft</button>
+            </div>
+            <p id="copilot-status" class="notice" aria-live="polite"></p>
+            <p class="notice">Uses the connected GitHub account's Copilot access. Generated drafts are not saved until you choose Save draft. Review all requested actions before saving.</p>
+          </section>
           <form id="app-form" class="stack">
             <div class="app-identity-grid">
               <div class="field-group">

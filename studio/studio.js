@@ -9,6 +9,11 @@ const profileForm = document.querySelector("#profile-form");
 const phonePasswordForm = document.querySelector("#phone-password-form");
 const serverForm = document.querySelector("#server-form");
 const appForm = document.querySelector("#app-form");
+const appIdea = document.querySelector("#app-idea");
+const copilotStatus = document.querySelector("#copilot-status");
+const connectCopilotButton = document.querySelector("#connect-copilot");
+const disconnectCopilotButton = document.querySelector("#disconnect-copilot");
+const generateAppButton = document.querySelector("#generate-app");
 const workspaceNav = document.querySelector("#workspace-nav");
 const appCards = document.querySelector("#apps");
 const serverCards = document.querySelector("#servers");
@@ -23,6 +28,7 @@ const appPreview = document.querySelector("#app-preview");
 const manifestPreview = document.querySelector("#manifest-preview");
 const pageTitleInput = document.querySelector("#page-title");
 const pageSelect = document.querySelector("#app-page-select");
+const copilotTokenKey = "bphone-copilot-token";
 let editorPages = [{ id: "home", title: "Home", blocks: [{ type: "text", text: "" }] }];
 let activePageIndex = 0;
 let editorBlocks = [{ type: "text", text: "" }];
@@ -35,6 +41,25 @@ const apiBase = String(window.BPHONE_API_BASE ?? "").replace(/\/+$/, "");
 function showMessage(text, isError = false) {
   message.textContent = text;
   message.classList.toggle("error", isError);
+}
+
+function updateCopilotConnection() {
+  const connected = Boolean(sessionStorage.getItem(copilotTokenKey));
+  connectCopilotButton.classList.toggle("hidden", connected);
+  disconnectCopilotButton.classList.toggle("hidden", !connected);
+  generateAppButton.disabled = !connected;
+  copilotStatus.textContent = connected
+    ? "GitHub connected. Generation uses your account's Copilot access."
+    : "Connect GitHub to generate. Email users may need identity linking enabled in Supabase; if GitHub is already linked, sign out and choose Continue with GitHub to reconnect.";
+}
+
+function captureCopilotToken(session) {
+  if (session?.provider_token) {
+    sessionStorage.setItem(copilotTokenKey, session.provider_token);
+  } else if (!session) {
+    sessionStorage.removeItem(copilotTokenKey);
+  }
+  updateCopilotConnection();
 }
 
 function formValue(form, name) {
@@ -206,10 +231,11 @@ function requestedPermissions(blocks) {
   return [...permissions];
 }
 
-async function request(path, { method = "GET", body } = {}) {
+async function request(path, { method = "GET", body, copilotToken } = {}) {
   const headers = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (copilotToken) headers["X-GitHub-Copilot-Token"] = copilotToken;
   let response;
   try {
     response = await fetch(`${apiBase}/api${path}`, {
@@ -296,6 +322,28 @@ function editApp(app) {
   pageTitleInput.value = editorPages[0].title;
   renderEditorBlocks();
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function loadGeneratedDraft(app) {
+  editingAppId = null;
+  editorTitle.textContent = "Review generated draft";
+  cancelEditButton.classList.add("hidden");
+  document.querySelector("#app-name").value = app.name;
+  document.querySelector("#app-slug").value = app.slug;
+  document.querySelector("#app-description").value = app.description;
+  document.querySelector("#app-version").value = app.version;
+  editorPages = app.manifest.pages.map(page => ({
+    id: page.id,
+    title: page.title,
+    blocks: page.blocks.map(block => block.type === "text"
+      ? { type: "text", text: block.text }
+      : { type: "button", label: block.label, action: { ...block.action } })
+  }));
+  activePageIndex = 0;
+  editorBlocks = editorPages[0].blocks;
+  pageTitleInput.value = editorPages[0].title;
+  renderEditorBlocks();
+  document.querySelector("#studio").scrollIntoView({ behavior: "smooth" });
 }
 
 function button(label, action, className = "secondary") {
@@ -511,6 +559,7 @@ async function configureSupabase() {
   });
   supabase.auth.onAuthStateChange((_event, session) => {
     accessToken = session?.access_token ?? null;
+    captureCopilotToken(session);
   });
   const { data, error } = await supabase.auth.getSession();
   if (error) {
@@ -518,6 +567,7 @@ async function configureSupabase() {
     return;
   }
   if (data.session) {
+    captureCopilotToken(data.session);
     await finishSignIn(data.session, sessionStorage.getItem("bphone-setup-username") ?? "");
   }
 }
@@ -568,6 +618,54 @@ document.querySelector("#github-login").addEventListener("click", async () => {
     if (error) throw error;
   } catch (error) {
     showMessage(error.message, true);
+  }
+});
+
+connectCopilotButton.addEventListener("click", async () => {
+  if (!accessToken) {
+    showMessage("Sign in to BPhone before connecting GitHub.", true);
+    return;
+  }
+  try {
+    const { error } = await supabase.auth.linkIdentity({
+      provider: "github",
+      options: { redirectTo: `${window.location.origin}${window.location.pathname}` }
+    });
+    if (error) throw error;
+  } catch (error) {
+    showMessage(error.message, true);
+  }
+});
+
+disconnectCopilotButton.addEventListener("click", () => {
+  sessionStorage.removeItem(copilotTokenKey);
+  updateCopilotConnection();
+  showMessage("Copilot disconnected from this browser session.");
+});
+
+generateAppButton.addEventListener("click", async () => {
+  const copilotToken = sessionStorage.getItem(copilotTokenKey);
+  if (!copilotToken) {
+    updateCopilotConnection();
+    showMessage("Connect GitHub before generating an app.", true);
+    return;
+  }
+  generateAppButton.disabled = true;
+  generateAppButton.textContent = "Generating...";
+  copilotStatus.textContent = "Asking GitHub Copilot to create a safe, editable draft...";
+  try {
+    const result = await request("/apps/generate", {
+      method: "POST",
+      body: { prompt: appIdea.value.trim() },
+      copilotToken
+    });
+    loadGeneratedDraft(result.app);
+    showMessage("Draft generated. Review it in the editor, then choose Save draft.");
+  } catch (error) {
+    showMessage(error.message, true);
+  } finally {
+    generateAppButton.textContent = "Generate draft";
+    updateCopilotConnection();
   }
 });
 
@@ -695,8 +793,10 @@ cancelEditButton.addEventListener("click", resetEditor);
 publishServer.addEventListener("change", renderAppsFromLastLoad);
 signOutButton.addEventListener("click", async () => {
   try {
+    sessionStorage.removeItem(copilotTokenKey);
     await supabase.auth.signOut();
     accessToken = null;
+    updateCopilotConnection();
     loadedApps = [];
     servers = [];
     appCards.replaceChildren();
@@ -715,5 +815,6 @@ signOutButton.addEventListener("click", async () => {
   }
 });
 
+updateCopilotConnection();
 renderEditorBlocks();
 void configureSupabase().catch(error => showMessage(error.message, true));

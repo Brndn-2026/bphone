@@ -4,7 +4,16 @@ import { z } from "zod";
 import type { DatabaseAdapter } from "../storage";
 import { requireAccount, type AuthenticatedRequest } from "../middleware/auth";
 import { AppService, AppServiceError } from "../services/appService";
-import { appActionSchema, appManifestSchema, appPermissionIds } from "../services/appManifest";
+import {
+  appActionSchema,
+  appManifestSchema,
+  appPermissionIds,
+  generatedAppDraftSchema
+} from "../services/appManifest";
+import {
+  CopilotAppGenerationError,
+  generateCopilotAppDraft
+} from "../services/copilotAppGenerator";
 import { uuidParam } from "./uuidParam";
 
 const appInput = z.object({
@@ -15,7 +24,12 @@ const appInput = z.object({
   manifest: appManifestSchema
 }).strict();
 
-export function createAppRouter(db: DatabaseAdapter): Router {
+export type AppDraftGenerator = (prompt: string, githubToken: string) => Promise<unknown>;
+
+export function createAppRouter(
+  db: DatabaseAdapter,
+  generateDraft: AppDraftGenerator = generateCopilotAppDraft
+): Router {
   const router = Router();
   const apps = new AppService(db);
   const appActionLimit = rateLimit({
@@ -24,6 +38,14 @@ export function createAppRouter(db: DatabaseAdapter): Router {
     standardHeaders: "draft-8",
     legacyHeaders: false,
     handler: (_req, res) => res.status(429).json({ error: "Too many app actions" })
+  });
+  const appGenerationLimit = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: req => (req as AuthenticatedRequest).accountId!,
+    handler: (_req, res) => res.status(429).json({ error: "Copilot draft limit reached. Try again later." })
   });
 
   router.get("/", async (req, res, next) => {
@@ -68,6 +90,40 @@ export function createAppRouter(db: DatabaseAdapter): Router {
       res.status(201).json({ app: await apps.create(req.accountId!, parsed.data) });
     } catch (error) {
       handleAppError(error, res, next);
+    }
+  });
+
+  router.post("/generate", requireAccount(db), appGenerationLimit, async (req: AuthenticatedRequest, res, next) => {
+    const token = req.header("x-github-copilot-token");
+    if (!token || token.length > 4096 || /\s/.test(token)) {
+      res.status(401).json({ error: "Connect GitHub to use Copilot app generation." });
+      return;
+    }
+    const parsedPrompt = z.object({ prompt: z.string().trim().min(3).max(1200) }).strict()
+      .safeParse(req.body);
+    if (!parsedPrompt.success) {
+      res.status(400).json({ error: "Describe the app in 3 to 1200 characters." });
+      return;
+    }
+    try {
+      const generated = await generateDraft(parsedPrompt.data.prompt, token);
+      const parsedDraft = generatedAppDraftSchema.safeParse(generated);
+      if (!parsedDraft.success) {
+        res.status(502).json({ error: "Copilot returned an invalid app draft. Try refining your idea." });
+        return;
+      }
+      const validatedApp = appInput.safeParse(parsedDraft.data);
+      if (!validatedApp.success) {
+        res.status(502).json({ error: "Copilot returned an invalid app draft. Try refining your idea." });
+        return;
+      }
+      res.json({ app: validatedApp.data });
+    } catch (error) {
+      if (error instanceof CopilotAppGenerationError) {
+        res.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      next(error);
     }
   });
 

@@ -17,11 +17,13 @@ async function request(baseUrl: string, path: string, options: {
   method?: string;
   body?: unknown;
   token?: string;
+  copilotToken?: string;
   serverCredential?: string;
 } = {}) {
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers["content-type"] = "application/json";
   if (options.token) headers.authorization = `Bearer ${options.token}`;
+  if (options.copilotToken) headers["x-github-copilot-token"] = options.copilotToken;
   if (options.serverCredential) headers["x-bphone-server-credential"] = options.serverCredential;
   const response = await fetch(`${baseUrl}${path}`, {
     method: options.method ?? "GET",
@@ -500,6 +502,123 @@ describe("BPhone app marketplace", () => {
       }
     });
     expect(tooManyActions.status).toBe(400);
+  });
+
+  it("generates only authenticated, valid app drafts without saving them", async () => {
+    const validGeneratedDraft = {
+      slug: "welcome-profile",
+      name: "Welcome Profile",
+      description: "A welcome page with a profile shortcut.",
+      version: "1.0.0",
+      manifest: {
+        schemaVersion: 2,
+        permissions: ["profile.read"],
+        pages: [{
+          id: "home",
+          title: "Home",
+          blocks: [
+            { type: "text", text: "Welcome to BPhone." },
+            { type: "button", label: "View profile", action: { type: "profile" } }
+          ]
+        }]
+      }
+    };
+    let generated: unknown = validGeneratedDraft;
+    const calls: Array<{ prompt: string; token: string }> = [];
+    const db = createDatabase(":memory:");
+    const server = createApp(db, async (prompt, token) => {
+      calls.push({ prompt, token });
+      return generated;
+    }).listen(0);
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const port = (server.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    try {
+      const unauthenticated = await request(baseUrl, "/api/apps/generate", {
+        method: "POST",
+        copilotToken: "github-user-token",
+        body: { prompt: "Create a profile app" }
+      });
+      expect(unauthenticated.status).toBe(401);
+
+      const developer = await registerAccount(baseUrl, "copilot_developer");
+      const token = developer.body.accessToken as string;
+      const missingCopilotToken = await request(baseUrl, "/api/apps/generate", {
+        method: "POST",
+        token,
+        body: { prompt: "Create a profile app" }
+      });
+      expect(missingCopilotToken.status).toBe(401);
+
+      const invalidPrompt = await request(baseUrl, "/api/apps/generate", {
+        method: "POST",
+        token,
+        copilotToken: "github-user-token",
+        body: { prompt: "x" }
+      });
+      expect(invalidPrompt.status).toBe(400);
+      expect(calls).toHaveLength(0);
+
+      const generatedDraft = await request(baseUrl, "/api/apps/generate", {
+        method: "POST",
+        token,
+        copilotToken: "github-user-token",
+        body: { prompt: "Create a welcome screen with a profile button" }
+      });
+      expect(generatedDraft.status).toBe(200);
+      expect(generatedDraft.body.app.slug).toBe("welcome-profile");
+      expect(generatedDraft.body.app.manifest.pages[0].body).toBe("Welcome to BPhone.");
+      expect(calls).toEqual([{
+        prompt: "Create a welcome screen with a profile button",
+        token: "github-user-token"
+      }]);
+      expect((await request(baseUrl, "/api/apps/mine", { token })).body.apps).toHaveLength(0);
+
+      generated = {
+        ...validGeneratedDraft,
+        manifest: {
+          ...validGeneratedDraft.manifest,
+          pages: [{
+            id: "home",
+            title: "Home",
+            blocks: [{
+              type: "button",
+              label: "Run code",
+              action: { type: "profile" },
+              script: "run arbitrary code"
+            }]
+          }]
+        }
+      };
+      const invalidGeneratedDraft = await request(baseUrl, "/api/apps/generate", {
+        method: "POST",
+        token,
+        copilotToken: "github-user-token",
+        body: { prompt: "Make an app" }
+      });
+      expect(invalidGeneratedDraft.status).toBe(502);
+
+      generated = validGeneratedDraft;
+      for (let index = 0; index < 6; index++) {
+        const accepted = await request(baseUrl, "/api/apps/generate", {
+          method: "POST",
+          token,
+          copilotToken: "github-user-token",
+          body: { prompt: "Create a welcome screen" }
+        });
+        expect(accepted.status).toBe(200);
+      }
+      const rateLimited = await request(baseUrl, "/api/apps/generate", {
+        method: "POST",
+        token,
+        copilotToken: "github-user-token",
+        body: { prompt: "Create one more app" }
+      });
+      expect(rateLimited.status).toBe(429);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      db.close();
+    }
   });
 
   it("serves the BPhone Studio frontend from the backend", async () => {

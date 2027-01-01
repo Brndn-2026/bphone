@@ -18,12 +18,16 @@ Import the repository, set the project **Root Directory** to `studio`, and confi
 
 The static build bundles the Supabase browser SDK and embeds the public API origin. No Supabase service-role key belongs in the site configuration.
 
-Studio creates declarative v2 apps with pages, text blocks, navigation buttons, BPhone profile/server/contacts/messages actions, and a live preview. The API validates the manifest and derives the permission list; players approve those permissions when installing in the NeoForge mod or Eaglercraft add-on. Apps do not run JavaScript or HTML.
+Studio creates declarative v2 apps with pages, text blocks, navigation buttons, BPhone profile/server/contacts/messages actions, and a live preview. Users can optionally connect GitHub Copilot to generate an editable draft; each person must have Copilot access on their own GitHub account. The provider token stays in browser session storage and is sent only to the BPhone API for generation. The API uses a tool-free Copilot SDK session, removes temporary runtime data after generation, validates the manifest, and returns a draft without saving it. The user reviews and saves the draft explicitly. Players approve app permissions when installing in the NeoForge mod or Eaglercraft add-on. Apps do not run JavaScript or HTML.
 
 ## Finish provider configuration
 
 1. In Render, set `CORS_ORIGIN` to your deployed site origin (for example, `https://your-site.netlify.app`) so the browser can call the API.
 2. In Supabase Auth URL settings, set the deployed site as the Site URL and add its root URL as a redirect URL. Add `http://localhost:3000/studio/` for the backend-hosted local Studio.
 3. Configure GitHub as a Supabase Auth provider using Supabase's displayed OAuth callback URL. The callback URL is the Supabase Auth URL, not your Netlify/Vercel URL.
+4. If users will sign in with email/password and then connect GitHub from the editor, enable **Manual identity linking** in Supabase Auth settings. Users who sign in with GitHub initially do not need this extra linking step.
 
-For local development, `npm run dev` from the repository root still serves Studio at `http://localhost:3000/studio`; it calls the API on the same origin.
+The backend Copilot SDK requires Node.js 22.12 or later. Each generation request uses the user's own GitHub OAuth token and Copilot access; BPhone does not provide a shared model key. The API limits generation to 10 requests per account per 15 minutes. Keep the deployed Studio and API on HTTPS.
+If a user previously linked GitHub but no longer has a Copilot token in the current browser session, sign out and use **Continue with GitHub** to reauthorize.
+
+For local development, run `npm run dev` from the repository root and open `http://localhost:3000/studio/`. Do not open `studio/index.html` with VS Code Live Server: the source page relies on the backend to serve `/studio/vendor/supabase.js` and `/api/auth/web/config`. Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` for the backend to enable website sign-in. A standalone static build instead copies the Supabase browser SDK into `dist/vendor` and uses `BPHONE_API_URL` to reach the backend.

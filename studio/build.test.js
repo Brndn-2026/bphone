@@ -62,3 +62,19 @@ test("Studio editor module parses and exposes the app runtime builder", () => {
   assert.match(moduleSource, /response\.text\(\)/);
   assert.doesNotMatch(moduleSource, /response\.json\(\)/);
 });
+
+test("Copilot draft flow keeps the GitHub token in session storage and loads an editable draft", () => {
+  const moduleSource = fs.readFileSync(path.join(studioDirectory, "studio.js"), "utf8");
+  const markup = fs.readFileSync(path.join(studioDirectory, "index.html"), "utf8");
+
+  assert.match(markup, /id="app-idea"/);
+  assert.match(markup, /id="connect-copilot"/);
+  assert.match(markup, /id="generate-app"/);
+  assert.match(moduleSource, /session\.provider_token/);
+  assert.match(moduleSource, /sessionStorage\.setItem\(copilotTokenKey/);
+  assert.match(moduleSource, /sessionStorage\.removeItem\(copilotTokenKey\)/);
+  assert.match(moduleSource, /headers\["X-GitHub-Copilot-Token"\]/);
+  assert.match(moduleSource, /request\("\/apps\/generate"/);
+  assert.match(moduleSource, /loadGeneratedDraft\(result\.app\)/);
+  assert.match(moduleSource, /Draft generated\. Review it in the editor/);
+});

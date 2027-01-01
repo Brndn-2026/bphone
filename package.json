@@ -29,6 +29,7 @@
   },
   "homepage": "https://github.com/Brndn-2026/bphone#readme",
   "dependencies": {
+    "@microsoft/copilot-sdk": "^2.0.16",
     "@supabase/supabase-js": "^2.121.0",
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^13.2.0",

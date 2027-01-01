@@ -83,6 +83,7 @@ Contact requests are limited to 10 per minute per client IP and message sends to
 - `POST /api/apps` — create a draft
 - `PUT /api/apps/:appId` — update an owned app and return it to draft status
 - `POST /api/apps/:appId/publish` with `{ "serverId": "<uuid>" }` — publish an owned draft to an active server that allows developer publishing
+- `POST /api/apps/generate` with `{ "prompt": "Describe the app" }` and `X-GitHub-Copilot-Token: <user OAuth token>` — generate a validated v2 draft; requires an authenticated BPhone account and is limited to 10 requests per account per 15 minutes. The draft is returned to the caller but is not saved until `POST /api/apps` is called.
 
 Manifest schema version 1 (one text page) remains supported. Version 2 supports up to 12 pages, text blocks, and typed buttons for page navigation, BPhone profile, public server information, accepted contacts, and BPhone conversations. The manifest declares the exact permissions needed by its buttons: `profile.read`, `server.info.read`, `contacts.read`, `messages.read`, and `messages.send`. V2 apps are declarative data only; JavaScript, HTML, and arbitrary code are rejected.
 
@@ -91,6 +92,8 @@ The app action endpoint accepts `profile`, `server-info` with a `serverId`, `con
 The NeoForge mod and Eaglercraft browser add-on render installed v1 and v2 apps. Both ask the player to approve the app's requested permissions before installation. The Paper plugin is the server-info bridge: its existing heartbeat publishes server status used by the app action. The browser add-on accepts a server ID through its `serverId` option, `data-server-id` attribute, `window.BPHONE_SERVER_ID`, or the Apps screen.
 
 The browser-based BPhone Studio is served from `/studio` or can be deployed separately as a static site. It uses Supabase Auth email/password and GitHub sign-in, links existing phone accounts by verified email, manages profiles/servers/apps, and creates v2 text/action blocks with a live preview. Published apps remain server-targeted.
+
+Studio Copilot generation uses the GitHub OAuth provider token for the signed-in user. Configure GitHub as a Supabase Auth provider. Users signing in with email/password can link GitHub from the Studio editor; enable **Manual identity linking** in Supabase Auth for that flow. Each user needs GitHub Copilot access. The provider token is kept in browser session storage, sent only with generation requests, and used by an isolated Copilot SDK session with no tools. The backend deletes the per-request temporary Copilot runtime data after generation, validates generated app data against the v2 manifest contract, and does not save the draft automatically. Deploy the backend on Node.js 22.12 or later and serve Studio/API over HTTPS.
 
 The Paper plugin reports player counts, server version, MOTD, and world names on its heartbeat cycle. It also exposes `/bphone info` and `/bphone player <name>`; LuckPerms permissions flow through Bukkit's permission API, while Vault economy and PlaceholderAPI expansions are used when those optional plugins are installed.
 

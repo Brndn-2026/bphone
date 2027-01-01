@@ -11,11 +11,12 @@ import { createAuthRouter } from "./routes/auth";
 import { createServerRouter } from "./routes/servers";
 import { createMessagingRouter } from "./routes/messaging";
 import { createIdentityRouter } from "./routes/identities";
-import { createAppRouter } from "./routes/apps";
+import { createAppRouter, type AppDraftGenerator } from "./routes/apps";
 import { createCallRouter, createCapabilityRouter } from "./routes/calls";
 
 export function createApp(
-  database: DatabaseAdapter | SqliteDatabase = createDatabase(config.databasePath)
+  database: DatabaseAdapter | SqliteDatabase = createDatabase(config.databasePath),
+  appDraftGenerator?: AppDraftGenerator
 ) {
   const db = "prepare" in database ? createSqliteStorage(database) : database;
   const app = express();
@@ -43,7 +44,7 @@ export function createApp(
 
   app.use("/api/servers", createServerRouter(db));
   app.use("/api/identities", createIdentityRouter(db));
-  app.use("/api/apps", createAppRouter(db));
+  app.use("/api/apps", createAppRouter(db, appDraftGenerator));
   app.use("/api/capabilities", createCapabilityRouter(db));
   app.use("/api/calls", createCallRouter(db));
   app.use("/api", createMessagingRouter(db));
