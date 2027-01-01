@@ -21,7 +21,7 @@ No user data is automatically deleted. This means messages, audit history, and c
 5. If importing existing local data, stop writes, copy the SQLite file to a backup, set `DATABASE_PATH` to the source file, and run `npm run db:import-sqlite`. The importer opens SQLite read-only, requires every destination table to be empty, copies in foreign-key order inside a PostgreSQL transaction, adjusts the ICE-signal sequence, and verifies row counts. It does not modify or remove the source file.
 6. Add the runtime `DATABASE_URL` and a strong `JWT_SECRET` to Render's environment settings, then deploy. Production startup verifies that the migration has run.
 
-The Render blueprint sets the API service to the free plan, builds with `npm ci && npm run build`, and starts with `npm start`. Run schema changes manually with the direct URL; migrations are deliberately not run on every deploy or app startup.
+The Render blueprint sets the API service to the free plan, builds with `npm ci --include=dev && npm run build` so TypeScript and its type definitions are available even when `NODE_ENV=production`, and starts with `npm start`. Run schema changes manually with the direct URL; migrations are deliberately not run on every deploy or app startup.
 
 Deploy the Studio website separately by setting the Vercel project root directory to `studio` and configuring `BPHONE_API_URL` to the Render API origin. Follow [studio/README.md](../studio/README.md) for the Vercel, CORS, and Supabase redirect settings.
 
