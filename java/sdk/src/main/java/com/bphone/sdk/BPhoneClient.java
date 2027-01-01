@@ -210,6 +210,18 @@ public final class BPhoneClient implements AutoCloseable {
         return post("api/apps/" + appId + "/install", body, accessToken);
     }
 
+    public JsonObject installApp(String appId, String serverId, JsonArray permissions)
+            throws IOException, InterruptedException {
+        JsonObject body = new JsonObject();
+        if (serverId != null && !serverId.isBlank()) body.addProperty("serverId", serverId);
+        body.add("permissions", permissions.deepCopy());
+        return post("api/apps/" + appId + "/install", body, accessToken);
+    }
+
+    public JsonObject runAppAction(String appId, JsonObject action) throws IOException, InterruptedException {
+        return post("api/apps/" + appId + "/actions", action.deepCopy(), accessToken);
+    }
+
     public JsonObject uninstallApp(String appId) throws IOException, InterruptedException {
         return delete("api/apps/" + appId + "/install", accessToken);
     }

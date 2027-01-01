@@ -100,7 +100,25 @@ public final class BPhoneMarketplaceScreen extends Screen {
         });
     }
 
-    private void toggleInstallation(JsonObject app) {
+    private void requestInstall(JsonObject app) {
+        JsonArray permissions = new JsonArray();
+        JsonObject manifest = app.getAsJsonObject("manifest");
+        if (manifest != null && manifest.has("permissions")) {
+            permissions = manifest.getAsJsonArray("permissions").deepCopy();
+        }
+        if (permissions.isEmpty()) {
+            toggleInstallation(app, permissions);
+            return;
+        }
+        Minecraft.getInstance().setScreen(new BPhonePermissionScreen(
+                this,
+                app,
+                permissions,
+                approved -> toggleInstallation(app, approved)
+        ));
+    }
+
+    private void toggleInstallation(JsonObject app, JsonArray permissions) {
         String token = BPhoneConfig.ACCESS_TOKEN.get();
         if (token.isBlank()) {
             status = "Set an account accessToken in the client config to install apps.";
@@ -121,7 +139,7 @@ public final class BPhoneMarketplaceScreen extends Screen {
                 if (installed) {
                     client.uninstallApp(appId);
                 } else {
-                    client.installApp(appId, serverId);
+                    client.installApp(appId, serverId, permissions);
                 }
                 Minecraft.getInstance().execute(this::refreshApps);
             } catch (BPhoneException exception) {
@@ -162,7 +180,7 @@ public final class BPhoneMarketplaceScreen extends Screen {
                                 if (installed) {
                                     Minecraft.getInstance().setScreen(new BPhoneAppScreen(this, app));
                                 } else {
-                                    toggleInstallation(app);
+                                    requestInstall(app);
                                 }
                             })
                     .bounds(phoneLeft + phoneWidth - 94, rowY, 78, 20)

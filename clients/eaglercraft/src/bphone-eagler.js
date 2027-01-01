@@ -22,7 +22,7 @@ function createClientId(cryptoApi) {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function mount(api, documentRef = document) {
+function mount(api, documentRef = document, configuredServerId = "") {
   if (documentRef.getElementById(WIDGET_ID)) return;
 
   const root = element("section", {
@@ -59,6 +59,7 @@ function mount(api, documentRef = document) {
   let callPollInProgress = false;
   let currentAccountId;
   let activeCall;
+  let selectedServerId = String(configuredServerId || window.localStorage.getItem("bphone-server-id") || "").trim();
   const clientId = `eaglercraft-${createClientId(window.crypto)}`;
   const mediaCallsAvailable = typeof window.RTCPeerConnection === "function"
     && typeof navigator.mediaDevices?.getUserMedia === "function";
@@ -157,7 +158,7 @@ function mount(api, documentRef = document) {
             clientId,
             clientType: "eaglercraft",
             clientVersion: "0.1.0",
-            features: ["calls.signaling.v1", "calls.audio", "calls.video"]
+            features: ["apps.runtime.v2", "calls.signaling.v1", "calls.audio", "calls.video"]
           });
           capabilitiesRegistered = true;
         } catch (error) {
@@ -175,7 +176,9 @@ function mount(api, documentRef = document) {
       messagesButton.addEventListener("click", () => showMessages());
       const contactsButton = element("button", { type: "button" }, "Contacts");
       contactsButton.addEventListener("click", () => showContacts());
-      apps.append(messagesButton, contactsButton);
+      const appsButton = element("button", { type: "button" }, "Apps");
+      appsButton.addEventListener("click", () => showApps());
+      apps.append(messagesButton, contactsButton, appsButton);
       content.append(apps);
       const logout = element("button", { type: "button" }, "Sign out");
       logout.addEventListener("click", async () => {
@@ -373,6 +376,280 @@ function mount(api, documentRef = document) {
         setStatus(errorMessage(error), "error");
       }
     };
+
+    const showApps = async () => {
+      clearConversationTimer();
+      setStatus("Loading BPhone apps…");
+      content.replaceChildren(addBackButton("‹ Home", showProfile));
+      const heading = element("p", { className: "bphone-account" }, "BPhone apps");
+      const serverForm = element("form", { className: "bphone-app-server" });
+      const serverInput = element("input", {
+        name: "serverId",
+        autocomplete: "off",
+        placeholder: "Minecraft server ID",
+        "aria-label": "Minecraft server ID"
+      });
+      serverInput.value = selectedServerId;
+      const connect = element("button", { type: "submit" }, "Load apps");
+      serverForm.append(serverInput, connect);
+      const list = element("div", { className: "bphone-app-list" });
+      content.append(heading, serverForm, list);
+
+      const loadApps = async () => {
+        selectedServerId = serverInput.value.trim();
+        if (selectedServerId) window.localStorage.setItem("bphone-server-id", selectedServerId);
+        connect.disabled = true;
+        list.replaceChildren(element("p", { className: "bphone-muted" }, "Loading…"));
+        try {
+          const catalog = await api.listMarketplaceApps(selectedServerId);
+          const installed = selectedServerId
+            ? await api.listInstalledApps(selectedServerId)
+            : { apps: [] };
+          const installedById = new Map(installed.apps.map(app => [app.id, app]));
+          const appRecords = new Map(catalog.apps.map(app => [app.id, app]));
+          for (const app of installed.apps) appRecords.set(app.id, { ...appRecords.get(app.id), ...app });
+          list.replaceChildren();
+          if (!appRecords.size) {
+            list.append(element("p", { className: "bphone-muted" },
+              selectedServerId ? "No apps are published for this server yet." : "Enter a server ID to find server-approved apps."));
+          }
+          for (const app of appRecords.values()) {
+            const card = element("article", { className: "bphone-app-card" });
+            card.append(
+              element("strong", {}, app.name),
+              element("p", { className: "bphone-muted" }, app.description)
+            );
+            const installedApp = installedById.get(app.id);
+            const action = element("button", { type: "button" }, installedApp ? "Open" : "Install");
+            action.addEventListener("click", async () => {
+              if (installedApp) {
+                showApp(installedApp);
+                return;
+              }
+              if (!selectedServerId) {
+                setStatus("Enter the server ID before installing an app.", "error");
+                return;
+              }
+              const permissions = app.manifest?.schemaVersion === 2 ? app.manifest.permissions : [];
+              const permissionLabels = permissions.map(permissionLabel);
+              if (permissions.length && !window.confirm(
+                `${app.name} requests:\n${permissionLabels.map(item => `• ${item}`).join("\n")}\n\nAllow these permissions and install?`
+              )) return;
+              action.disabled = true;
+              try {
+                await api.installApp(app.id, selectedServerId, permissions);
+                setStatus("App installed.", "success");
+                await loadApps();
+              } catch (error) {
+                setStatus(errorMessage(error), "error");
+              } finally {
+                action.disabled = false;
+              }
+            });
+            card.append(action);
+            list.append(card);
+          }
+          setStatus("Apps", "success");
+        } catch (error) {
+          list.replaceChildren(element("p", { className: "bphone-muted" }, errorMessage(error)));
+          setStatus(errorMessage(error), "error");
+        } finally {
+          connect.disabled = false;
+        }
+      };
+
+      serverForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        await loadApps();
+      });
+      await loadApps();
+    };
+
+    const showApp = (app) => {
+      clearConversationTimer();
+      setStatus(`Running ${app.name}`, "success");
+      const back = addBackButton("‹ Apps", showApps);
+      const header = element("p", { className: "bphone-account" }, app.name);
+      const surface = element("div", { className: "bphone-app-view" });
+      const actions = element("div", { className: "bphone-app-actions" });
+      content.replaceChildren(back, header, surface, actions);
+
+      const manifest = app.manifest;
+      if (manifest.schemaVersion === 1) {
+        const page = manifest.pages[0];
+        surface.append(element("h3", {}, page.title), element("p", {}, page.body));
+        const remove = element("button", { type: "button" }, "Uninstall app");
+        remove.addEventListener("click", async () => {
+          try {
+            await api.uninstallApp(app.id);
+            setStatus("App uninstalled; its permissions were revoked.", "success");
+            await showApps();
+          } catch (error) {
+            setStatus(errorMessage(error), "error");
+          }
+        });
+        actions.append(remove);
+        return;
+      }
+
+      let pageIndex = 0;
+      const drawPage = () => {
+        surface.replaceChildren();
+        actions.replaceChildren();
+        const page = manifest.pages[pageIndex];
+        surface.append(element("h3", {}, page.title));
+        if (manifest.pages.length > 1) {
+          const pageControls = element("div", { className: "bphone-app-actions" });
+          for (const [index, entry] of manifest.pages.entries()) {
+            const pageButton = element("button", { type: "button" }, entry.title);
+            pageButton.setAttribute("aria-current", index === pageIndex ? "page" : "false");
+            pageButton.addEventListener("click", () => {
+              pageIndex = index;
+              drawPage();
+            });
+            pageControls.append(pageButton);
+          }
+          surface.append(pageControls);
+        }
+        for (const block of page.blocks) {
+          if (block.type === "text") {
+            surface.append(element("p", {}, block.text));
+            continue;
+          }
+          const button = element("button", { type: "button" }, block.label);
+          button.addEventListener("click", async () => {
+            if (block.action.type === "navigate") {
+              pageIndex = manifest.pages.findIndex(entry => entry.id === block.action.pageId);
+              if (pageIndex >= 0) drawPage();
+              return;
+            }
+            await runAppAction(app, block.action.type, surface, actions);
+          });
+          surface.append(button);
+        }
+        const remove = element("button", { type: "button" }, "Uninstall app");
+        remove.addEventListener("click", async () => {
+          try {
+            await api.uninstallApp(app.id);
+            setStatus("App uninstalled; its permissions were revoked.", "success");
+            await showApps();
+          } catch (error) {
+            setStatus(errorMessage(error), "error");
+          }
+        });
+        actions.append(remove);
+      };
+      drawPage();
+    };
+
+    const runAppAction = async (app, actionName, surface, actions) => {
+      const action = actionName === "messages" ? "conversations" : actionName;
+      const body = { action };
+      if (action === "server-info") {
+        if (!selectedServerId) {
+          setStatus("Enter a server ID in Apps before using server information.", "error");
+          return;
+        }
+        body.serverId = selectedServerId;
+      }
+      setStatus("Loading app action…");
+      try {
+        const { result } = await api.runAppAction(app.id, body);
+        if (action === "profile") {
+          const account = result.account;
+          surface.append(element("p", {}, `${account.display_name || account.username} (@${account.username})`));
+        } else if (action === "server-info") {
+          const server = result.server;
+          surface.append(element("p", {}, `${server.name}: ${server.player_count ?? "?"}/${server.max_players ?? "?"} players`));
+          surface.append(element("p", {}, `${server.game_version ?? "Version unavailable"} · ${server.motd ?? ""}`));
+        } else if (action === "contacts") {
+          surface.append(element("h4", {}, "Accepted contacts"));
+          for (const contact of result.contacts) {
+            surface.append(element("p", {}, `${contact.display_name || contact.username} (@${contact.username})`));
+          }
+          if (!result.contacts.length) surface.append(element("p", { className: "bphone-muted" }, "No accepted contacts."));
+        } else if (action === "conversations") {
+          renderAppConversations(app, result.conversations, surface);
+        }
+        setStatus("App action complete.", "success");
+      } catch (error) {
+        surface.append(element("p", { className: "bphone-error" }, errorMessage(error)));
+        setStatus(errorMessage(error), "error");
+      }
+    };
+
+    const renderAppConversations = (app, conversations, surface) => {
+      surface.append(element("h4", {}, "Conversations"));
+      if (!conversations.length) {
+        surface.append(element("p", { className: "bphone-muted" }, "No conversations yet."));
+        return;
+      }
+      for (const conversation of conversations) {
+        const open = element("button", { type: "button" },
+          conversation.display_name || conversation.username);
+        open.addEventListener("click", async () => {
+          try {
+            const { result } = await api.runAppAction(app.id, {
+              action: "conversation",
+              contactAccountId: conversation.contact_account_id
+            });
+            surface.replaceChildren(
+              element("h4", {}, `Chat with ${conversation.display_name || conversation.username}`)
+            );
+            const renderMessages = (messages) => {
+              for (const message of messages) surface.append(element("p", {}, message.content));
+            };
+            renderMessages(result.messages);
+            const form = element("form", { className: "bphone-compose" });
+            const input = element("input", {
+              name: "content",
+              maxlength: "2000",
+              required: "",
+              placeholder: "Write a message",
+              "aria-label": "Message"
+            });
+            const send = element("button", { type: "submit" }, "Send");
+            form.append(input, send);
+            form.addEventListener("submit", async (event) => {
+              event.preventDefault();
+              send.disabled = true;
+              try {
+                await api.runAppAction(app.id, {
+                  action: "send-message",
+                  contactAccountId: conversation.contact_account_id,
+                  content: input.value
+                });
+                const refreshed = await api.runAppAction(app.id, {
+                  action: "conversation",
+                  contactAccountId: conversation.contact_account_id
+                });
+                surface.replaceChildren(element("h4", {}, `Chat with ${conversation.display_name || conversation.username}`));
+                renderMessages(refreshed.result.messages);
+                surface.append(form);
+                input.value = "";
+                setStatus("Message sent.", "success");
+              } catch (error) {
+                setStatus(errorMessage(error), "error");
+              } finally {
+                send.disabled = false;
+              }
+            });
+            surface.append(form);
+          } catch (error) {
+            setStatus(errorMessage(error), "error");
+          }
+        });
+        surface.append(open);
+      }
+    };
+
+    const permissionLabel = (permission) => ({
+      "profile.read": "Read your BPhone profile",
+      "server.info.read": "Read public server information",
+      "contacts.read": "Read your accepted contacts",
+      "messages.read": "Read your BPhone conversations",
+      "messages.send": "Send messages to accepted contacts"
+    })[permission] || permission;
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -712,13 +989,17 @@ export function installBPhone(options = {}) {
   const backendUrl = options.backendUrl
     ?? script?.dataset.backendUrl
     ?? window.BPHONE_BACKEND_URL;
+  const serverId = options.serverId
+    ?? script?.dataset.serverId
+    ?? window.BPHONE_SERVER_ID
+    ?? "";
   if (!backendUrl) {
     throw new Error("Set data-backend-url on the BPhone script tag or pass backendUrl.");
   }
 
   const api = new BPhoneApi(backendUrl);
   const install = () => {
-    const widget = mount(api);
+    const widget = mount(api, document, serverId);
     const instance = {
       open: widget.open,
       close: widget.close,

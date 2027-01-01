@@ -113,6 +113,40 @@ export class BPhoneApi {
     return this.request("/api/calls", { authenticated: true });
   }
 
+  async listMarketplaceApps(serverId = "") {
+    const query = serverId ? `?serverId=${encodeURIComponent(serverId)}` : "";
+    return this.request(`/api/apps${query}`);
+  }
+
+  async listInstalledApps(serverId) {
+    return this.request(`/api/apps/installed?serverId=${encodeURIComponent(serverId)}`, {
+      authenticated: true
+    });
+  }
+
+  async installApp(appId, serverId, permissions = []) {
+    return this.request(`/api/apps/${encodeURIComponent(appId)}/install`, {
+      method: "POST",
+      authenticated: true,
+      body: { serverId, permissions }
+    });
+  }
+
+  async uninstallApp(appId) {
+    return this.request(`/api/apps/${encodeURIComponent(appId)}/install`, {
+      method: "DELETE",
+      authenticated: true
+    });
+  }
+
+  async runAppAction(appId, action) {
+    return this.request(`/api/apps/${encodeURIComponent(appId)}/actions`, {
+      method: "POST",
+      authenticated: true,
+      body: action
+    });
+  }
+
   async createCall(recipientAccountId, clientId, callType, offerSdp) {
     return this.request("/api/calls", {
       method: "POST",

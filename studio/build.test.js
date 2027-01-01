@@ -42,3 +42,23 @@ test("hosted builds fail when the API origin is not configured", () => {
     assert.match(result.stderr, /Set BPHONE_API_URL/);
   }
 });
+
+test("Studio editor module parses and exposes the app runtime builder", () => {
+  const moduleSource = fs.readFileSync(path.join(studioDirectory, "studio.js"), "utf8");
+  const markup = fs.readFileSync(path.join(studioDirectory, "index.html"), "utf8");
+  const syntax = spawnSync(process.execPath, ["--input-type=module", "--check"], {
+    input: moduleSource,
+    encoding: "utf8"
+  });
+
+  assert.equal(syntax.status, 0, syntax.stderr);
+  assert.match(markup, /id="app-blocks"/);
+  assert.match(markup, /id="app-preview"/);
+  assert.match(markup, /id="workspace-nav"/);
+  assert.match(markup, /id="manifest-preview"/);
+  assert.match(moduleSource, /schemaVersion: 2/);
+  assert.match(moduleSource, /requestedPermissions/);
+  assert.match(moduleSource, /async function parseApiResponse/);
+  assert.match(moduleSource, /response\.text\(\)/);
+  assert.doesNotMatch(moduleSource, /response\.json\(\)/);
+});

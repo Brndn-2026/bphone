@@ -1,8 +1,10 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import type { DatabaseAdapter } from "../storage";
 import { requireAccount, type AuthenticatedRequest } from "../middleware/auth";
 import { AppService, AppServiceError } from "../services/appService";
+import { appActionSchema, appManifestSchema, appPermissionIds } from "../services/appManifest";
 import { uuidParam } from "./uuidParam";
 
 const appInput = z.object({
@@ -10,18 +12,19 @@ const appInput = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().min(1).max(500),
   version: z.string().regex(/^\d+\.\d+\.\d+$/).max(32),
-  manifest: z.object({
-    schemaVersion: z.literal(1),
-    pages: z.array(z.object({
-      title: z.string().trim().min(1).max(80),
-      body: z.string().max(4000)
-    }).strict()).length(1)
-  }).strict()
+  manifest: appManifestSchema
 }).strict();
 
 export function createAppRouter(db: DatabaseAdapter): Router {
   const router = Router();
   const apps = new AppService(db);
+  const appActionLimit = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 60,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    handler: (_req, res) => res.status(429).json({ error: "Too many app actions" })
+  });
 
   router.get("/", async (req, res, next) => {
     const parsedServerId = req.query.serverId === undefined
@@ -101,13 +104,36 @@ export function createAppRouter(db: DatabaseAdapter): Router {
   router.post("/:appId/install", requireAccount(db), async (req: AuthenticatedRequest, res, next) => {
     const appId = uuidParam(req, res, "appId", "Published app not found");
     if (!appId) return;
-    const parsed = z.object({ serverId: z.string().uuid() }).strict().safeParse(req.body);
+    const parsed = z.object({
+      serverId: z.string().uuid(),
+      permissions: z.array(z.enum(appPermissionIds)).max(appPermissionIds.length).default([])
+    }).strict().safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "Invalid app installation request" });
       return;
     }
     try {
-      res.json(await apps.install(req.accountId!, appId, parsed.data.serverId));
+      res.json(await apps.install(
+        req.accountId!,
+        appId,
+        parsed.data.serverId,
+        parsed.data.permissions
+      ));
+    } catch (error) {
+      handleAppError(error, res, next);
+    }
+  });
+
+  router.post("/:appId/actions", requireAccount(db), appActionLimit, async (req: AuthenticatedRequest, res, next) => {
+    const appId = uuidParam(req, res, "appId", "App not found");
+    if (!appId) return;
+    const parsed = appActionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid app action", details: parsed.error.flatten() });
+      return;
+    }
+    try {
+      res.json({ result: await apps.runAction(req.accountId!, appId, parsed.data) });
     } catch (error) {
       handleAppError(error, res, next);
     }

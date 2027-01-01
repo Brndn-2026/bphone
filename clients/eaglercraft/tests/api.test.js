@@ -63,6 +63,31 @@ describe("Eaglercraft BPhone API adapter", () => {
     expect(fetchImpl.mock.calls[3][0]).toBe("https://bphone.example/api/messages/account%2Fid");
   });
 
+  it("uses authenticated app install and runtime-action endpoints", async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(200, { accessToken: "app-token" }))
+      .mockResolvedValueOnce(jsonResponse(200, { apps: [] }))
+      .mockResolvedValueOnce(jsonResponse(200, { apps: [] }))
+      .mockResolvedValueOnce(jsonResponse(200, { installed: true }))
+      .mockResolvedValueOnce(jsonResponse(200, { result: { account: {} } }))
+      .mockResolvedValueOnce(jsonResponse(200, { removed: true }));
+    const api = new BPhoneApi("https://bphone.example", fetchImpl);
+    await api.login("Alex", "not-stored");
+    await api.listMarketplaceApps("server/id");
+    await api.listInstalledApps("server/id");
+    await api.installApp("app/id", "server/id", ["profile.read"]);
+    await api.runAppAction("app/id", { action: "profile" });
+    await api.uninstallApp("app/id");
+
+    expect(fetchImpl.mock.calls[1][0]).toBe("https://bphone.example/api/apps?serverId=server%2Fid");
+    expect(fetchImpl.mock.calls[2][0]).toBe("https://bphone.example/api/apps/installed?serverId=server%2Fid");
+    expect(fetchImpl.mock.calls[3][0]).toBe("https://bphone.example/api/apps/app%2Fid/install");
+    expect(JSON.parse(fetchImpl.mock.calls[3][1].body).permissions).toEqual(["profile.read"]);
+    expect(fetchImpl.mock.calls[4][0]).toBe("https://bphone.example/api/apps/app%2Fid/actions");
+    expect(fetchImpl.mock.calls[4][1].headers.Authorization).toBe("Bearer app-token");
+    expect(fetchImpl.mock.calls[5][1].method).toBe("DELETE");
+  });
+
   it("uses authenticated capability and call-signaling endpoints", async () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(jsonResponse(200, { accessToken: "call-token" }))

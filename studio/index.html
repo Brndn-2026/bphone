@@ -11,6 +11,11 @@
     <main class="shell">
       <header class="topbar">
         <a class="brand" href="./">BPhone <span>Studio</span></a>
+        <nav id="workspace-nav" class="workspace-nav hidden" aria-label="Workspace navigation">
+          <a href="#home">Home</a>
+          <a href="#my-apps">My apps</a>
+          <a href="#account">Account</a>
+        </nav>
         <button id="sign-out" class="secondary hidden" type="button">Sign out</button>
       </header>
 
@@ -52,77 +57,179 @@
       </section>
 
       <section id="workspace" class="workspace hidden">
-        <section class="panel account-panel">
-          <p class="eyebrow">Your account</p>
-          <h2>Profile</h2>
-          <form id="profile-form" class="stack">
-            <label for="profile-email">Verified email</label>
-            <input id="profile-email" name="email" type="email" readonly>
-            <label for="profile-username">BPhone username</label>
-            <input id="profile-username" name="username" minlength="3" maxlength="32" required>
-            <label for="profile-display-name">Display name</label>
-            <input id="profile-display-name" name="displayName" maxlength="64">
-            <button type="submit">Save profile</button>
-          </form>
-          <form id="phone-password-form" class="stack hidden">
-            <h3>Phone client password</h3>
-            <p>Your phone clients keep using BPhone login. Set a separate password for them here.</p>
-            <label for="phone-password">New phone password</label>
-            <input id="phone-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
-            <button type="submit">Set phone password</button>
-          </form>
-        </section>
+        <div class="dashboard-overview">
+          <section id="home" class="panel home-panel">
+            <p class="eyebrow">BPhone workspace</p>
+            <h1>Make something for your phone.</h1>
+            <p>Build an app, preview it, then publish it to a server you manage.</p>
+            <div class="home-actions">
+              <a class="button-link" href="#studio">Open Studio</a>
+              <a class="text-link" href="#my-apps">Browse your apps <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="home-art" aria-hidden="true">
+              <span class="art-card art-card-yellow"></span>
+              <span class="art-card art-card-green"></span>
+              <span class="art-card art-card-blue"></span>
+            </div>
+          </section>
 
-        <section class="panel servers-panel">
-          <p class="eyebrow">Server controls</p>
-          <h2>Your servers</h2>
-          <div id="servers" class="cards"></div>
-          <details class="register-server">
-            <summary>Register a server</summary>
-            <form id="server-form" class="stack">
-              <label for="server-name">Server name</label>
-              <input id="server-name" name="name" minlength="2" maxlength="100" required>
-              <label for="server-public-key">Server public key</label>
-              <textarea id="server-public-key" name="publicKey" minlength="20" maxlength="4096" rows="3" required></textarea>
-              <button type="submit">Register server</button>
-            </form>
-            <p id="server-credential" class="notice"></p>
-          </details>
-        </section>
+          <section id="my-apps" class="panel app-list">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">Your projects</p>
+                <h2>My apps</h2>
+              </div>
+              <a class="text-link" href="#studio">New app <span aria-hidden="true">+</span></a>
+            </div>
+            <label for="publish-server">Publish target</label>
+            <select id="publish-server">
+              <option value="">No eligible server</option>
+            </select>
+            <div id="apps" class="cards"></div>
+          </section>
+        </div>
 
-        <section class="panel editor">
-          <p class="eyebrow">App editor</p>
-          <h1 id="editor-title">Create an app</h1>
+        <section id="studio" class="panel editor">
+          <div class="editor-heading">
+            <div>
+              <p class="eyebrow">Visual app builder</p>
+              <h1 id="editor-title">Create an app</h1>
+            </div>
+            <span class="editor-status"><span></span> BPhone runtime</span>
+          </div>
           <form id="app-form" class="stack">
-            <label for="app-name">Name</label>
-            <input id="app-name" name="name" maxlength="80" required>
-            <label for="app-slug">URL slug</label>
-            <input id="app-slug" name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="48" required>
-            <label for="app-description">Description</label>
-            <textarea id="app-description" name="description" maxlength="500" rows="3" required></textarea>
-            <label for="app-version">Version</label>
-            <input id="app-version" name="version" value="1.0.0" pattern="[0-9]+\.[0-9]+\.[0-9]+" required>
-            <label for="page-title">First page title</label>
-            <input id="page-title" name="pageTitle" maxlength="80" value="Home" required>
-            <label for="page-body">Page text</label>
-            <textarea id="page-body" name="pageBody" maxlength="4000" rows="5"></textarea>
+            <div class="app-identity-grid">
+              <div class="field-group">
+                <label for="app-name">App name</label>
+                <input id="app-name" name="name" maxlength="80" required>
+              </div>
+              <div class="field-group">
+                <label for="app-slug">URL slug</label>
+                <input id="app-slug" name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="48" required>
+              </div>
+              <div class="field-group field-description">
+                <label for="app-description">Description</label>
+                <textarea id="app-description" name="description" maxlength="500" rows="2" required></textarea>
+              </div>
+              <div class="field-group">
+                <label for="app-version">Version</label>
+                <input id="app-version" name="version" value="1.0.0" pattern="[0-9]+\.[0-9]+\.[0-9]+" required>
+              </div>
+            </div>
+            <div class="page-controls">
+              <label for="app-page-select">App pages</label>
+            <div class="page-toolbar">
+              <select id="app-page-select" aria-label="Select app page"></select>
+              <button id="add-app-page" class="secondary" type="button">Add page</button>
+            </div>
+              <div class="field-group">
+                <label for="page-title">Page title</label>
+                <input id="page-title" name="pageTitle" maxlength="80" value="Home" required>
+              </div>
+            </div>
+            <div class="editor-columns">
+              <section class="block-builder" aria-label="App blocks">
+                <div class="block-palette">
+                  <div class="palette-heading">
+                    <p class="eyebrow">Blocks</p>
+                    <span>Click to add</span>
+                  </div>
+                  <button id="add-text-block" class="palette-item palette-text" type="button">
+                    <span class="palette-icon">T</span>
+                    <span><strong>Text</strong><small>Display a message</small></span>
+                    <span class="palette-add">+</span>
+                  </button>
+                  <label for="new-action-type">BPhone actions</label>
+                  <select id="new-action-type" aria-label="BPhone action">
+                    <option value="profile">Profile</option>
+                    <option value="server-info">Server information</option>
+                    <option value="contacts">Contacts</option>
+                    <option value="messages">Messages</option>
+                    <option value="navigate">Navigate to a page</option>
+                  </select>
+                  <button id="add-action-block" class="palette-item palette-action" type="button">
+                    <span class="palette-icon">↗</span>
+                    <span><strong>Action button</strong><small>Add selected action</small></span>
+                    <span class="palette-add">+</span>
+                  </button>
+                </div>
+                <div class="block-canvas">
+                  <div class="canvas-heading">
+                    <strong>Page canvas</strong>
+                    <span>Arrange the content shown in your app</span>
+                  </div>
+                  <div id="app-blocks" class="app-blocks"></div>
+                </div>
+              </section>
+              <aside class="preview-panel">
+                <div class="preview-heading">
+                  <div>
+                    <p class="eyebrow">Live preview</p>
+                    <h2>Phone screen</h2>
+                  </div>
+                  <span class="preview-live"><span></span> Live</span>
+                </div>
+                <div class="preview-device">
+                  <div class="phone-speaker"></div>
+                  <div class="phone-screen">
+                    <div class="phone-topline"><span>BPhone</span><span>9:41</span></div>
+                    <h3 id="preview-title">Home</h3>
+                    <div id="app-preview" class="preview-content"></div>
+                  </div>
+                </div>
+                <details class="manifest-details">
+                  <summary>View app manifest</summary>
+                  <pre id="manifest-preview" class="manifest-preview" aria-label="Read-only app manifest"></pre>
+                </details>
+                <p class="notice">Apps use safe, supported blocks and BPhone actions. No uploaded scripts are executed.</p>
+              </aside>
+            </div>
             <div class="actions">
               <button type="submit">Save draft</button>
               <button id="cancel-edit" class="secondary hidden" type="button">Cancel edit</button>
             </div>
           </form>
-          <p class="notice">Apps are plain text manifests. Studio does not execute uploaded scripts or HTML.</p>
         </section>
 
-        <section class="panel app-list">
-          <p class="eyebrow">Your apps</p>
-          <h2>Drafts and published apps</h2>
-          <label for="publish-server">Publish target</label>
-          <select id="publish-server">
-            <option value="">No eligible server</option>
-          </select>
-          <div id="apps" class="cards"></div>
-        </section>
+        <div id="account" class="workspace-settings">
+          <section class="panel account-panel">
+            <p class="eyebrow">Your account</p>
+            <h2>Profile</h2>
+            <form id="profile-form" class="stack">
+              <label for="profile-email">Verified email</label>
+              <input id="profile-email" name="email" type="email" readonly>
+              <label for="profile-username">BPhone username</label>
+              <input id="profile-username" name="username" minlength="3" maxlength="32" required>
+              <label for="profile-display-name">Display name</label>
+              <input id="profile-display-name" name="displayName" maxlength="64">
+              <button type="submit">Save profile</button>
+            </form>
+            <form id="phone-password-form" class="stack hidden">
+              <h3>Phone client password</h3>
+              <p>Your phone clients keep using BPhone login. Set a separate password for them here.</p>
+              <label for="phone-password">New phone password</label>
+              <input id="phone-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+              <button type="submit">Set phone password</button>
+            </form>
+          </section>
+
+          <section class="panel servers-panel">
+            <p class="eyebrow">Server controls</p>
+            <h2>Your servers</h2>
+            <div id="servers" class="cards"></div>
+            <details class="register-server">
+              <summary>Register a server</summary>
+              <form id="server-form" class="stack">
+                <label for="server-name">Server name</label>
+                <input id="server-name" name="name" minlength="2" maxlength="100" required>
+                <label for="server-public-key">Server public key</label>
+                <textarea id="server-public-key" name="publicKey" minlength="20" maxlength="4096" rows="3" required></textarea>
+                <button type="submit">Register server</button>
+              </form>
+              <p id="server-credential" class="notice"></p>
+            </details>
+          </section>
+        </div>
       </section>
 
       <output id="message" class="message" aria-live="polite"></output>

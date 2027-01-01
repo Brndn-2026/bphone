@@ -16,6 +16,8 @@ Import the repository, set the project **Root Directory** to `studio`, and confi
 
 The static build bundles the Supabase browser SDK and embeds the public API origin. No Supabase service-role key belongs in the site configuration.
 
+Studio creates declarative v2 apps with pages, text blocks, navigation buttons, BPhone profile/server/contacts/messages actions, and a live preview. The API validates the manifest and derives the permission list; players approve those permissions when installing in the NeoForge mod or Eaglercraft add-on. Apps do not run JavaScript or HTML.
+
 ## Finish provider configuration
 
 1. In Render, set `CORS_ORIGIN` to your deployed site origin (for example, `https://your-site.netlify.app`) so the browser can call the API.

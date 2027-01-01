@@ -76,14 +76,21 @@ Contact requests are limited to 10 per minute per client IP and message sends to
 
 - `GET /api/apps?serverId=<uuid>` — catalogue approved for an active server with app installs enabled; without `serverId`, only legacy global apps are listed
 - `GET /api/apps/installed?serverId=<uuid>` — authenticated account's installed apps for that server; requires a linked Minecraft identity on the server
-- `POST /api/apps/:appId/install` with `{ "serverId": "<uuid>" }` — install an app for an active server that allows app installs; requires a linked Minecraft identity on that server
+- `POST /api/apps/:appId/install` with `{ "serverId": "<uuid>", "permissions": ["profile.read"] }` — install an app and save only the player's explicitly approved subset of requested permissions; requires a linked Minecraft identity on that server
 - `DELETE /api/apps/:appId/install` — remove an app
+- `POST /api/apps/:appId/actions` — run one of the app's declared typed actions; the backend checks app installation, manifest declaration, granted permission, server policy, and linked identity where applicable
 - `GET /api/apps/mine` — developer's drafts and published apps
 - `POST /api/apps` — create a draft
 - `PUT /api/apps/:appId` — update an owned app and return it to draft status
 - `POST /api/apps/:appId/publish` with `{ "serverId": "<uuid>" }` — publish an owned draft to an active server that allows developer publishing
 
-The browser-based BPhone Studio is served from `/studio`. It uses Supabase Auth email/password and GitHub sign-in, links existing phone accounts by verified email, and can manage a profile, phone password, owned servers, and app drafts. New app manifests are server-targeted at publish time; they remain safe declarative text and are never executed as code.
+Manifest schema version 1 (one text page) remains supported. Version 2 supports up to 12 pages, text blocks, and typed buttons for page navigation, BPhone profile, public server information, accepted contacts, and BPhone conversations. The manifest declares the exact permissions needed by its buttons: `profile.read`, `server.info.read`, `contacts.read`, `messages.read`, and `messages.send`. V2 apps are declarative data only; JavaScript, HTML, and arbitrary code are rejected.
+
+The app action endpoint accepts `profile`, `server-info` with a `serverId`, `contacts`, `conversations`, `conversation` with `contactAccountId`, and `send-message` with `contactAccountId` and `content`. Each operation requires an installed app and its corresponding install-time grant; message sends still require an accepted contact and are rate limited. Uninstalling removes the grants.
+
+The NeoForge mod and Eaglercraft browser add-on render installed v1 and v2 apps. Both ask the player to approve the app's requested permissions before installation. The Paper plugin is the server-info bridge: its existing heartbeat publishes server status used by the app action. The browser add-on accepts a server ID through its `serverId` option, `data-server-id` attribute, `window.BPHONE_SERVER_ID`, or the Apps screen.
+
+The browser-based BPhone Studio is served from `/studio` or can be deployed separately as a static site. It uses Supabase Auth email/password and GitHub sign-in, links existing phone accounts by verified email, manages profiles/servers/apps, and creates v2 text/action blocks with a live preview. Published apps remain server-targeted.
 
 The Paper plugin reports player counts, server version, MOTD, and world names on its heartbeat cycle. It also exposes `/bphone info` and `/bphone player <name>`; LuckPerms permissions flow through Bukkit's permission API, while Vault economy and PlaceholderAPI expansions are used when those optional plugins are installed.
 

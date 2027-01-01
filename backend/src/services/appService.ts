@@ -2,6 +2,16 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseAdapter } from "../storage";
 import { AuditService } from "./auditService";
 import { isUniqueConstraintError } from "../storage";
+import { AccountService } from "./accountService";
+import { MessagingService } from "./messagingService";
+import { ServerService } from "./serverService";
+import {
+  manifestAllowsAction,
+  permissionsForAction,
+  type AppAction,
+  type AppManifest,
+  type AppPermission
+} from "./appManifest";
 
 export class AppServiceError extends Error {
   constructor(message: string, readonly statusCode: number) {
@@ -15,14 +25,20 @@ interface AppInput {
   name: string;
   description: string;
   version: string;
-  manifest: { schemaVersion: 1; pages: Array<{ title: string; body: string }> };
+  manifest: AppManifest;
 }
 
 export class AppService {
   private audit: AuditService;
+  private accounts: AccountService;
+  private messaging: MessagingService;
+  private servers: ServerService;
 
   constructor(private db: DatabaseAdapter) {
     this.audit = new AuditService(db);
+    this.accounts = new AccountService(db);
+    this.messaging = new MessagingService(db);
+    this.servers = new ServerService(db);
   }
 
   async listPublished(serverId?: string) {
@@ -133,27 +149,43 @@ export class AppService {
     return this.getOwned(accountId, appId);
   }
 
-  async install(accountId: string, appId: string, serverId: string) {
+  async install(
+    accountId: string,
+    appId: string,
+    serverId: string,
+    permissions: AppPermission[] = []
+  ) {
     await this.db.transaction(async () => {
       await this.requireServerPolicy(serverId, "allow_custom_app_installs");
       await this.requireLinkedPlayer(accountId, serverId);
-      const app = await this.db.get<{ id: string; server_id: string | null }>(`
-        SELECT id, server_id FROM apps WHERE id = ? AND status = 'published'
+      const app = await this.db.get<{
+        id: string;
+        server_id: string | null;
+        manifest: string;
+      }>(`
+        SELECT id, server_id, manifest FROM apps WHERE id = ? AND status = 'published'
       `, appId);
       if (!app) throw new AppServiceError("Published app not found", 404);
       if (app.server_id && app.server_id !== serverId) {
         throw new AppServiceError("Published app not found for this server", 404);
       }
+      const manifest = JSON.parse(app.manifest) as AppManifest;
+      const requestedPermissions = manifest.schemaVersion === 2 ? manifest.permissions : [];
+      if (new Set(permissions).size !== permissions.length
+          || permissions.some(permission => !requestedPermissions.includes(permission))) {
+        throw new AppServiceError("Granted permissions must be requested by the app.", 400);
+      }
       const result = await this.db.run(`
-        INSERT INTO app_installations (account_id, app_id)
-        VALUES (?, ?)
-        ON CONFLICT (account_id, app_id) DO NOTHING
-      `, accountId, appId);
+        INSERT INTO app_installations (account_id, app_id, permissions)
+        VALUES (?, ?, ?)
+        ON CONFLICT (account_id, app_id)
+        DO UPDATE SET permissions = excluded.permissions
+      `, accountId, appId, JSON.stringify(permissions));
       if (result.changes > 0) {
         await this.audit.record("app.installed", { accountId, metadata: { appId } });
       }
     });
-    return { installed: true, appId };
+    return { installed: true, appId, grantedPermissions: permissions };
   }
 
   async uninstall(accountId: string, appId: string) {
@@ -172,7 +204,7 @@ export class AppService {
     const rows = await this.db.all(`
       SELECT apps.id, apps.slug, apps.name, apps.description, apps.version,
              apps.manifest, apps.published_at, accounts.username AS developer,
-             app_installations.installed_at
+             app_installations.installed_at, app_installations.permissions
       FROM app_installations
       JOIN apps ON apps.id = app_installations.app_id
       JOIN accounts ON accounts.id = apps.developer_account_id
@@ -181,6 +213,73 @@ export class AppService {
       ORDER BY app_installations.installed_at DESC
     `, accountId, serverId);
     return rows.map(row => this.deserialize(row));
+  }
+
+  async runAction(accountId: string, appId: string, action: AppAction) {
+    const installedApp = await this.db.get<{
+      manifest: string;
+      server_id: string | null;
+      permissions: string;
+    }>(`
+      SELECT apps.manifest, apps.server_id, app_installations.permissions
+      FROM apps
+      JOIN app_installations ON app_installations.app_id = apps.id
+      WHERE apps.id = ? AND apps.status = 'published' AND app_installations.account_id = ?
+    `, appId, accountId);
+    if (!installedApp) throw new AppServiceError("Installed app not found", 404);
+
+    const manifest = JSON.parse(installedApp.manifest) as AppManifest;
+    if (!manifestAllowsAction(manifest, action.action)) {
+      throw new AppServiceError("This action is not declared by the app.", 403);
+    }
+
+    const grants = JSON.parse(installedApp.permissions) as AppPermission[];
+    const missingPermission = permissionsForAction(action).find(permission => !grants.includes(permission));
+    if (missingPermission) {
+      throw new AppServiceError(`The app was not granted ${missingPermission}.`, 403);
+    }
+
+    switch (action.action) {
+      case "profile": {
+        const account = await this.accounts.getAccount(accountId);
+        if (!account) throw new AppServiceError("BPhone account not found", 404);
+        return { account };
+      }
+      case "server-info": {
+        if (installedApp.server_id && installedApp.server_id !== action.serverId) {
+          throw new AppServiceError("App is not published for this server.", 403);
+        }
+        await this.requireServerPolicy(action.serverId, "allow_custom_app_installs");
+        await this.requireLinkedPlayer(accountId, action.serverId);
+        const server = await this.servers.getPublicInfo(action.serverId);
+        if (!server) throw new AppServiceError("Active server not found", 404);
+        return { server };
+      }
+      case "contacts": {
+        const contacts = await this.messaging.listContacts(accountId);
+        return { contacts: contacts.filter(contact => contact.status === "accepted") };
+      }
+      case "conversations":
+        return { conversations: await this.messaging.listConversations(accountId) };
+      case "conversation":
+        return {
+          messages: await this.messaging.getConversation(accountId, action.contactAccountId)
+        };
+      case "send-message":
+        try {
+          return {
+            message: await this.messaging.sendMessage(accountId, action.contactAccountId, action.content)
+          };
+        } catch (error) {
+          if (error instanceof Error && (
+            error.message === "You cannot message yourself"
+            || error.message === "You can only message accepted contacts"
+          )) {
+            throw new AppServiceError(error.message, 403);
+          }
+          throw error;
+        }
+    }
   }
 
   private async getOwned(accountId: string, appId: string) {
@@ -198,8 +297,12 @@ export class AppService {
   }
 
   private deserialize(row: unknown) {
-    const app = row as Record<string, unknown> & { manifest: string };
-    return { ...app, manifest: JSON.parse(app.manifest) };
+    const app = row as Record<string, unknown> & { manifest: string; permissions?: string };
+    return {
+      ...app,
+      manifest: JSON.parse(app.manifest),
+      ...(app.permissions === undefined ? {} : { permissions: JSON.parse(app.permissions) })
+    };
   }
 
   private async requireServerPolicy(serverId: string, policy: "allow_custom_app_installs" | "allow_custom_app_publishing") {

@@ -78,6 +78,34 @@ const appDefinition = {
   }
 };
 
+const runtimeAppDefinition = {
+  slug: "runtime-showcase",
+  name: "Runtime showcase",
+  description: "Uses approved BPhone actions",
+  version: "1.0.0",
+  manifest: {
+    schemaVersion: 2,
+    permissions: [
+      "profile.read",
+      "server.info.read",
+      "contacts.read",
+      "messages.read",
+      "messages.send"
+    ],
+    pages: [{
+      id: "home",
+      title: "Home",
+      blocks: [
+        { type: "text", text: "Welcome to BPhone." },
+        { type: "button", label: "Profile", action: { type: "profile" } },
+        { type: "button", label: "Server", action: { type: "server-info" } },
+        { type: "button", label: "Contacts", action: { type: "contacts" } },
+        { type: "button", label: "Messages", action: { type: "messages" } }
+      ]
+    }]
+  }
+};
+
 describe("BPhone app marketplace", () => {
   let server: Server | undefined;
   let db: SqliteDatabase | undefined;
@@ -154,6 +182,13 @@ describe("BPhone app marketplace", () => {
     expect(installedApps.body.apps).toHaveLength(1);
     expect(installedApps.body.apps[0].manifest.pages[0].body)
       .toBe(appDefinition.manifest.pages[0].body);
+
+    const noLegacyActions = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/actions`, {
+      method: "POST",
+      token: playerToken,
+      body: { action: "profile" }
+    });
+    expect(noLegacyActions.status).toBe(403);
 
     const removed = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/install`, {
       method: "DELETE",
@@ -281,6 +316,190 @@ describe("BPhone app marketplace", () => {
       body: appDefinition
     });
     expect(duplicate.status).toBe(409);
+  });
+
+  it("runs declared app actions only with install-time grants", async () => {
+    const started = await startTestServer();
+    server = started.server;
+    db = started.db;
+    const developer = await registerAccount(started.baseUrl, "runtime_developer");
+    const player = await registerAccount(started.baseUrl, "runtime_player");
+    const friend = await registerAccount(started.baseUrl, "runtime_friend");
+    const developerToken = developer.body.accessToken as string;
+    const playerToken = player.body.accessToken as string;
+    const friendToken = friend.body.accessToken as string;
+    const targetServer = await registerServer(started.baseUrl, developerToken, "Runtime server");
+    await request(started.baseUrl, `/api/servers/${targetServer.id}/app-policy`, {
+      method: "PUT",
+      token: developerToken,
+      body: { allowCustomAppInstalls: true, allowCustomAppPublishing: true }
+    });
+    linkPlayerToServer(db, player.body.account.id, targetServer.id, "runtime_player");
+
+    await request(started.baseUrl, "/api/contacts", {
+      method: "POST",
+      token: playerToken,
+      body: { username: "runtime_friend" }
+    });
+    await request(started.baseUrl, "/api/contacts", {
+      method: "POST",
+      token: friendToken,
+      body: { username: "runtime_player" }
+    });
+
+    const draft = await request(started.baseUrl, "/api/apps", {
+      method: "POST",
+      token: developerToken,
+      body: runtimeAppDefinition
+    });
+    expect(draft.status).toBe(201);
+    expect(draft.body.app.manifest.pages[0].body).toBe("Welcome to BPhone.");
+    await request(started.baseUrl, `/api/apps/${draft.body.app.id}/publish`, {
+      method: "POST",
+      token: developerToken,
+      body: { serverId: targetServer.id }
+    });
+
+    const badGrant = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/install`, {
+      method: "POST",
+      token: playerToken,
+      body: { serverId: targetServer.id, permissions: ["calls.start"] }
+    });
+    expect(badGrant.status).toBe(400);
+
+    const installed = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/install`, {
+      method: "POST",
+      token: playerToken,
+      body: { serverId: targetServer.id, permissions: ["profile.read"] }
+    });
+    expect(installed.body.grantedPermissions).toEqual(["profile.read"]);
+
+    const profile = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/actions`, {
+      method: "POST",
+      token: playerToken,
+      body: { action: "profile" }
+    });
+    expect(profile.status).toBe(200);
+    expect(profile.body.result.account.id).toBe(player.body.account.id);
+
+    const deniedContacts = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/actions`, {
+      method: "POST",
+      token: playerToken,
+      body: { action: "contacts" }
+    });
+    expect(deniedContacts.status).toBe(403);
+    const deniedSend = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/actions`, {
+      method: "POST",
+      token: playerToken,
+      body: {
+        action: "send-message",
+        contactAccountId: friend.body.account.id,
+        content: "This must be denied"
+      }
+    });
+    expect(deniedSend.status).toBe(403);
+
+    await request(started.baseUrl, `/api/apps/${draft.body.app.id}/install`, {
+      method: "POST",
+      token: playerToken,
+      body: {
+        serverId: targetServer.id,
+        permissions: ["profile.read", "server.info.read", "contacts.read", "messages.read", "messages.send"]
+      }
+    });
+    const serverInfo = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/actions`, {
+      method: "POST",
+      token: playerToken,
+      body: { action: "server-info", serverId: targetServer.id }
+    });
+    expect(serverInfo.status).toBe(200);
+    expect(serverInfo.body.result.server.id).toBe(targetServer.id);
+
+    const contacts = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/actions`, {
+      method: "POST",
+      token: playerToken,
+      body: { action: "contacts" }
+    });
+    expect(contacts.body.result.contacts).toHaveLength(1);
+
+    const conversations = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/actions`, {
+      method: "POST",
+      token: playerToken,
+      body: { action: "conversations" }
+    });
+    expect(conversations.status).toBe(200);
+    expect(conversations.body.result.conversations).toHaveLength(1);
+
+    const message = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/actions`, {
+      method: "POST",
+      token: playerToken,
+      body: {
+        action: "send-message",
+        contactAccountId: friend.body.account.id,
+        content: "Sent from a BPhone app"
+      }
+    });
+    expect(message.status).toBe(200);
+    expect(message.body.result.message.content).toBe("Sent from a BPhone app");
+    const conversation = await request(started.baseUrl, `/api/apps/${draft.body.app.id}/actions`, {
+      method: "POST",
+      token: playerToken,
+      body: { action: "conversation", contactAccountId: friend.body.account.id }
+    });
+    expect(conversation.status).toBe(200);
+    expect(conversation.body.result.messages[0].content).toBe("Sent from a BPhone app");
+  });
+
+  it("rejects invalid app navigation and executable manifest fields", async () => {
+    const started = await startTestServer();
+    server = started.server;
+    db = started.db;
+    const developer = await registerAccount(started.baseUrl, "schema_developer");
+    const token = developer.body.accessToken as string;
+
+    const invalidManifest = {
+      ...runtimeAppDefinition,
+      slug: "invalid-runtime",
+      manifest: {
+        ...runtimeAppDefinition.manifest,
+        pages: [{
+          id: "home",
+          title: "Home",
+          blocks: [{
+            type: "button",
+            label: "Go",
+            action: { type: "navigate", pageId: "missing-page" },
+            script: "alert(1)"
+          }]
+        }]
+      }
+    };
+    const invalid = await request(started.baseUrl, "/api/apps", {
+      method: "POST",
+      token,
+      body: invalidManifest
+    });
+    expect(invalid.status).toBe(400);
+
+    const tooManyActions = await request(started.baseUrl, "/api/apps", {
+      method: "POST",
+      token,
+      body: {
+        ...runtimeAppDefinition,
+        slug: "too-many-actions",
+        manifest: {
+          ...runtimeAppDefinition.manifest,
+          pages: [{
+            ...runtimeAppDefinition.manifest.pages[0],
+            blocks: [
+              ...runtimeAppDefinition.manifest.pages[0].blocks,
+              { type: "button", label: "Another profile", action: { type: "profile" } }
+            ]
+          }]
+        }
+      }
+    });
+    expect(tooManyActions.status).toBe(400);
   });
 
   it("serves the BPhone Studio frontend from the backend", async () => {

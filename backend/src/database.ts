@@ -157,6 +157,7 @@ export function createDatabase(databasePath = ":memory:"): SqliteDatabase {
     CREATE TABLE IF NOT EXISTS app_installations (
       account_id TEXT NOT NULL,
       app_id TEXT NOT NULL,
+      permissions TEXT NOT NULL DEFAULT '[]',
       installed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (account_id, app_id),
       FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
@@ -231,6 +232,7 @@ export function createDatabase(databasePath = ":memory:"): SqliteDatabase {
   ensureColumn(db, "servers", "allow_custom_app_installs", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "servers", "allow_custom_app_publishing", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "apps", "server_id", "TEXT");
+  ensureColumn(db, "app_installations", "permissions", "TEXT NOT NULL DEFAULT '[]'");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_supabase_user ON accounts(supabase_user_id)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_apps_server ON apps(server_id, status, published_at DESC)");
   return db;

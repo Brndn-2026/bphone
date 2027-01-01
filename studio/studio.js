@@ -9,6 +9,7 @@ const profileForm = document.querySelector("#profile-form");
 const phonePasswordForm = document.querySelector("#phone-password-form");
 const serverForm = document.querySelector("#server-form");
 const appForm = document.querySelector("#app-form");
+const workspaceNav = document.querySelector("#workspace-nav");
 const appCards = document.querySelector("#apps");
 const serverCards = document.querySelector("#servers");
 const serverCredential = document.querySelector("#server-credential");
@@ -16,6 +17,15 @@ const publishServer = document.querySelector("#publish-server");
 const signOutButton = document.querySelector("#sign-out");
 const cancelEditButton = document.querySelector("#cancel-edit");
 const editorTitle = document.querySelector("#editor-title");
+const appBlocksElement = document.querySelector("#app-blocks");
+const previewTitle = document.querySelector("#preview-title");
+const appPreview = document.querySelector("#app-preview");
+const manifestPreview = document.querySelector("#manifest-preview");
+const pageTitleInput = document.querySelector("#page-title");
+const pageSelect = document.querySelector("#app-page-select");
+let editorPages = [{ id: "home", title: "Home", blocks: [{ type: "text", text: "" }] }];
+let activePageIndex = 0;
+let editorBlocks = [{ type: "text", text: "" }];
 let accessToken = null;
 let editingAppId = null;
 let servers = [];
@@ -29,6 +39,171 @@ function showMessage(text, isError = false) {
 
 function formValue(form, name) {
   return String(new FormData(form).get(name) ?? "").trim();
+}
+
+async function parseApiResponse(response) {
+  if (response.status === 204) return {};
+  const body = await response.text();
+  if (!body.trim()) return {};
+  try {
+    return JSON.parse(body);
+  } catch {
+    const detail = body.trim().replace(/\s+/g, " ").slice(0, 160);
+    throw new Error(
+      `BPhone API returned HTTP ${response.status} with a non-JSON response: ${detail}. Check the API URL and access rules.`
+    );
+  }
+}
+
+function addEditorBlock(block) {
+  editorBlocks.push(block);
+  renderEditorBlocks();
+}
+
+function saveCurrentPage() {
+  const page = editorPages[activePageIndex];
+  if (!page) return;
+  page.title = pageTitleInput.value.trim();
+  page.blocks = editorBlocks;
+}
+
+function renderPageOptions() {
+  pageSelect.replaceChildren();
+  editorPages.forEach((page, index) => {
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = page.title || `Page ${index + 1}`;
+    pageSelect.append(option);
+  });
+  pageSelect.value = String(activePageIndex);
+}
+
+function renderEditorBlocks() {
+  saveCurrentPage();
+  renderPageOptions();
+  appBlocksElement.replaceChildren();
+  editorBlocks.forEach((block, index) => {
+    const card = document.createElement("section");
+    card.className = `app-block ${block.type === "text" ? "text-block" : "action-block"}`;
+    const header = document.createElement("div");
+    header.className = "app-block-header";
+    const title = document.createElement("strong");
+    title.textContent = block.type === "text" ? `Text block ${index + 1}` : `BPhone action ${index + 1}`;
+    const remove = button("Remove", () => {
+      editorBlocks.splice(index, 1);
+      renderEditorBlocks();
+    });
+    remove.setAttribute("aria-label", `Remove block ${index + 1}`);
+    header.append(title, remove);
+    card.append(header);
+
+    if (block.type === "text") {
+      const input = document.createElement("textarea");
+      input.maxLength = 4000;
+      input.rows = 4;
+      input.value = block.text;
+      input.setAttribute("aria-label", `Text for block ${index + 1}`);
+      input.addEventListener("input", () => {
+        block.text = input.value;
+        updateAppPreview();
+      });
+      card.append(input);
+    } else {
+      const label = document.createElement("label");
+      label.textContent = "Button label";
+      const input = document.createElement("input");
+      input.maxLength = 64;
+      input.value = block.label;
+      input.setAttribute("aria-label", `Button label for action ${index + 1}`);
+      input.addEventListener("input", () => {
+        block.label = input.value;
+        updateAppPreview();
+      });
+      const actionLabel = document.createElement("label");
+      actionLabel.textContent = "BPhone action";
+      const action = document.createElement("select");
+      action.setAttribute("aria-label", `BPhone action for button ${index + 1}`);
+      for (const [value, text] of [
+        ["profile", "Show BPhone profile"],
+        ["server-info", "Show server information"],
+        ["contacts", "Show accepted contacts"],
+        ["messages", "Open BPhone messages"],
+        ["navigate", "Navigate to a page"]
+      ]) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = text;
+        action.append(option);
+      }
+      action.value = block.action.type;
+      action.addEventListener("change", () => {
+        block.action = action.value === "navigate"
+          ? { type: "navigate", pageId: editorPages[0].id }
+          : { type: action.value };
+        renderEditorBlocks();
+      });
+      card.append(label, input, actionLabel, action);
+      if (block.action.type === "navigate") {
+        const targetLabel = document.createElement("label");
+        targetLabel.textContent = "Destination page";
+        const target = document.createElement("select");
+        target.setAttribute("aria-label", `Destination for button ${index + 1}`);
+        for (const page of editorPages) {
+          const option = document.createElement("option");
+          option.value = page.id;
+          option.textContent = page.title || page.id;
+          target.append(option);
+        }
+        target.value = block.action.pageId;
+        target.addEventListener("change", () => {
+          block.action.pageId = target.value;
+          updateAppPreview();
+        });
+        card.append(targetLabel, target);
+      }
+    }
+    appBlocksElement.append(card);
+  });
+  updateAppPreview();
+}
+
+function updateAppPreview() {
+  previewTitle.textContent = pageTitleInput.value.trim() || "Untitled page";
+  appPreview.replaceChildren();
+  for (const block of editorBlocks) {
+    const previewBlock = block.type === "text"
+      ? document.createElement("p")
+      : document.createElement("button");
+    previewBlock.textContent = block.type === "text" ? block.text : block.label;
+    if (block.type === "button") previewBlock.type = "button";
+    appPreview.append(previewBlock);
+  }
+  manifestPreview.textContent = JSON.stringify({
+    schemaVersion: 2,
+    permissions: requestedPermissions(editorPages.flatMap(page => page.blocks)),
+    pages: editorPages.map(page => ({
+      id: page.id,
+      title: page.title,
+      blocks: page.blocks.map(block => block.type === "text"
+        ? { type: "text", text: block.text }
+        : { type: "button", label: block.label, action: { ...block.action } })
+    }))
+  }, null, 2);
+}
+
+function requestedPermissions(blocks) {
+  const permissions = new Set();
+  for (const block of blocks) {
+    if (block.type !== "button") continue;
+    if (block.action.type === "profile") permissions.add("profile.read");
+    if (block.action.type === "server-info") permissions.add("server.info.read");
+    if (block.action.type === "contacts") permissions.add("contacts.read");
+    if (block.action.type === "messages") {
+      permissions.add("messages.read");
+      permissions.add("messages.send");
+    }
+  }
+  return [...permissions];
 }
 
 async function request(path, { method = "GET", body } = {}) {
@@ -46,9 +221,9 @@ async function request(path, { method = "GET", body } = {}) {
   } catch {
     throw new Error("Cannot reach the BPhone API. Check the backend URL and CORS settings.");
   }
-  const result = response.status === 204 ? {} : await response.json();
+  const result = await parseApiResponse(response);
   if (!response.ok) {
-    const error = new Error(result.error || "Request failed");
+    const error = new Error(`${result.error || "Request failed"} (HTTP ${response.status})`);
     error.status = response.status;
     throw error;
   }
@@ -56,17 +231,26 @@ async function request(path, { method = "GET", body } = {}) {
 }
 
 function appPayload(form) {
+  saveCurrentPage();
+  if (editorPages.some(page => !page.blocks.length)) {
+    throw new Error("Every app page must contain at least one block.");
+  }
+  const allBlocks = editorPages.flatMap(page => page.blocks);
   return {
     name: formValue(form, "name"),
     slug: formValue(form, "slug"),
     description: formValue(form, "description"),
     version: formValue(form, "version"),
     manifest: {
-      schemaVersion: 1,
-      pages: [{
-        title: formValue(form, "pageTitle"),
-        body: formValue(form, "pageBody")
-      }]
+      schemaVersion: 2,
+      permissions: requestedPermissions(allBlocks),
+      pages: editorPages.map(page => ({
+        id: page.id,
+        title: page.title,
+        blocks: page.blocks.map(block => block.type === "text"
+          ? { type: "text", text: block.text }
+          : { type: "button", label: block.label, action: { ...block.action } })
+      }))
     }
   };
 }
@@ -78,6 +262,10 @@ function resetEditor() {
   appForm.reset();
   document.querySelector("#app-version").value = "1.0.0";
   document.querySelector("#page-title").value = "Home";
+  editorPages = [{ id: "home", title: "Home", blocks: [{ type: "text", text: "" }] }];
+  activePageIndex = 0;
+  editorBlocks = editorPages[0].blocks;
+  renderEditorBlocks();
 }
 
 function editApp(app) {
@@ -88,8 +276,25 @@ function editApp(app) {
   document.querySelector("#app-slug").value = app.slug;
   document.querySelector("#app-description").value = app.description;
   document.querySelector("#app-version").value = app.version;
-  document.querySelector("#page-title").value = app.manifest.pages[0].title;
-  document.querySelector("#page-body").value = app.manifest.pages[0].body;
+  if (app.manifest.schemaVersion === 2) {
+    editorPages = app.manifest.pages.map(page => ({
+      id: page.id,
+      title: page.title,
+      blocks: page.blocks.map(block => block.type === "text"
+        ? { type: "text", text: block.text }
+        : { type: "button", label: block.label, action: { ...block.action } })
+    }));
+  } else {
+    editorPages = [{
+      id: "home",
+      title: app.manifest.pages[0].title,
+      blocks: [{ type: "text", text: app.manifest.pages[0].body }]
+    }];
+  }
+  activePageIndex = 0;
+  editorBlocks = editorPages[0].blocks;
+  pageTitleInput.value = editorPages[0].title;
+  renderEditorBlocks();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -249,6 +454,7 @@ async function showWorkspace(account) {
   signIn.classList.add("hidden");
   profileSetup.classList.add("hidden");
   workspace.classList.remove("hidden");
+  workspaceNav.classList.remove("hidden");
   signOutButton.classList.remove("hidden");
   document.querySelector("#profile-email").value = account.email;
   document.querySelector("#profile-username").value = account.username;
@@ -284,8 +490,11 @@ async function finishSignIn(session, username = "") {
 
 async function configureSupabase() {
   const response = await fetch(`${apiBase}/api/auth/web/config`);
-  const config = await response.json();
-  if (!response.ok || !config.enabled || !window.supabase?.createClient) {
+  const config = await parseApiResponse(response);
+  if (!response.ok) {
+    throw new Error(`${config.error || "BPhone API configuration request failed"} (HTTP ${response.status})`);
+  }
+  if (!config.enabled || !window.supabase?.createClient) {
     showMessage("Website sign-in is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY.", true);
     document.querySelectorAll("#sign-in button, #sign-in input").forEach(element => {
       element.disabled = true;
@@ -440,6 +649,48 @@ appForm.addEventListener("submit", async event => {
   }
 });
 
+document.querySelector("#add-text-block").addEventListener("click", () => {
+  addEditorBlock({ type: "text", text: "" });
+});
+document.querySelector("#add-action-block").addEventListener("click", () => {
+  if (editorBlocks.filter(block => block.type === "button").length >= 4) {
+    showMessage("Each page can have up to four action buttons.", true);
+    return;
+  }
+  const actionType = document.querySelector("#new-action-type").value;
+  const action = actionType === "navigate"
+    ? { type: "navigate", pageId: editorPages[0].id }
+    : { type: actionType };
+  addEditorBlock({ type: "button", label: "Open", action });
+});
+document.querySelector("#add-app-page").addEventListener("click", () => {
+  saveCurrentPage();
+  let nextNumber = editorPages.length + 1;
+  while (editorPages.some(page => page.id === `page-${nextNumber}`)) nextNumber++;
+  const page = {
+    id: `page-${nextNumber}`,
+    title: `Page ${nextNumber}`,
+    blocks: [{ type: "text", text: "" }]
+  };
+  editorPages.push(page);
+  activePageIndex = editorPages.length - 1;
+  editorBlocks = page.blocks;
+  pageTitleInput.value = page.title;
+  renderEditorBlocks();
+});
+pageSelect.addEventListener("change", () => {
+  saveCurrentPage();
+  activePageIndex = Number(pageSelect.value);
+  editorBlocks = editorPages[activePageIndex].blocks;
+  pageTitleInput.value = editorPages[activePageIndex].title;
+  renderEditorBlocks();
+});
+pageTitleInput.addEventListener("input", () => {
+  saveCurrentPage();
+  renderPageOptions();
+  updateAppPreview();
+});
+
 cancelEditButton.addEventListener("click", resetEditor);
 publishServer.addEventListener("change", renderAppsFromLastLoad);
 signOutButton.addEventListener("click", async () => {
@@ -451,6 +702,7 @@ signOutButton.addEventListener("click", async () => {
     appCards.replaceChildren();
     serverCards.replaceChildren();
     workspace.classList.add("hidden");
+    workspaceNav.classList.add("hidden");
     signOutButton.classList.add("hidden");
     signIn.classList.remove("hidden");
     loginForm.reset();
@@ -463,4 +715,5 @@ signOutButton.addEventListener("click", async () => {
   }
 });
 
+renderEditorBlocks();
 void configureSupabase().catch(error => showMessage(error.message, true));

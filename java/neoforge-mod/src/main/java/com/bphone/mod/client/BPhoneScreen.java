@@ -69,7 +69,7 @@ public final class BPhoneScreen extends Screen {
                     client.setAccessToken(token);
                     JsonArray features = new JsonArray();
                     features.add("identity.link.v1");
-                    features.add("apps.text.v1");
+                    features.add("apps.runtime.v2");
                     features.add("calls.signaling.v1");
                     client.registerCapabilities(
                             BPhoneConfig.CLIENT_ID.get(),

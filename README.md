@@ -12,7 +12,7 @@ BPhone is a modular Minecraft phone platform for Eaglercraft, modded Java client
 - Short-lived Minecraft identity linking between Paper servers and authenticated clients
 - Paper `/bphone link` command and NeoForge identity-link screen
 - Account, server, and Minecraft identity audit events without credentials or passwords
-- Developer-owned declarative apps, install/uninstall, marketplace catalogue, and BPhone Studio
+- Developer-owned declarative apps with text/navigation/BPhone actions, install-time permissions, NeoForge and Eaglercraft runtimes, marketplace catalogue, and BPhone Studio
 - Public aggregate Paper server info, with optional LuckPerms, Vault, and PlaceholderAPI integration
 - Authenticated audio/video offer-answer and ICE signaling with client feature negotiation
 - Eaglercraft peer-to-peer WebRTC audio/video calling; network traversal requires operator-configured ICE infrastructure
