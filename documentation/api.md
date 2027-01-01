@@ -23,3 +23,7 @@ Account endpoints return JSON. Protected endpoints require `Authorization: Beare
 - `POST /api/servers/:serverId/heartbeat`
 
 Server registration requires an account token. Server activation and heartbeat require `X-BPhone-Server-Credential`.
+
+## Eaglercraft client
+
+The browser add-on uses `GET /api/health`, `POST /api/auth/login`, `GET /api/auth/me`, and `POST /api/auth/logout`. When the client and backend use different origins, configure `CORS_ORIGIN` to the exact Eaglercraft page origin. The browser client does not persist access tokens or send cookies.

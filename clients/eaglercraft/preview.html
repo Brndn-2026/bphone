@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BPhone Eaglercraft Preview</title>
+    <link rel="stylesheet" href="./src/bphone.css">
+    <style>
+      body {
+        background: #202633;
+        color: #f7f8fb;
+        font: 16px/1.5 system-ui, sans-serif;
+        margin: 0;
+        min-height: 100vh;
+      }
+
+      main {
+        margin: 8vh auto;
+        max-width: 860px;
+        padding: 32px;
+      }
+
+      .game-preview {
+        align-items: center;
+        background: linear-gradient(135deg, #385c56, #293d37);
+        border: 1px solid #536e65;
+        border-radius: 12px;
+        display: flex;
+        height: min(58vh, 500px);
+        justify-content: center;
+        text-align: center;
+      }
+
+      .game-preview p {
+        background: #1119;
+        border-radius: 8px;
+        padding: 12px 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>BPhone Eaglercraft client preview</h1>
+      <p>This page simulates a game viewport to preview the in-page phone UI.</p>
+      <p id="backend-check" role="status">Checking backend…</p>
+      <div class="game-preview" role="img" aria-label="Simulated Minecraft game viewport">
+        <p>Game viewport preview</p>
+      </div>
+    </main>
+    <script>
+      const backendUrl = new URLSearchParams(location.search).get("backend");
+      window.BPHONE_BACKEND_URL = backendUrl || "http://localhost:3000";
+    </script>
+    <script type="module">
+      import { BPhoneApi } from "./src/api.js";
+      const status = document.getElementById("backend-check");
+      new BPhoneApi(window.BPHONE_BACKEND_URL).health()
+        .then((result) => {
+          status.textContent = `Backend check passed: ${result.service}`;
+        })
+        .catch((error) => {
+          status.textContent = `Backend check failed: ${error.message}`;
+        });
+    </script>
+    <script type="module" src="./src/bphone-eagler.js"></script>
+  </body>
+</html>

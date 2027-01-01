@@ -11,7 +11,7 @@ BPhone is a modular Minecraft phone platform for Eaglercraft, modded Java client
 - Helmet, CORS, input validation, bcrypt password hashing, JWT access tokens, and rate limiting
 - HTTP API tests
 
-The Java SDK and first Paper plugin are implemented as a Maven multi-module build. They integrate through the authenticated HTTP API. Additional Eaglercraft and modded-client capabilities remain in progress.
+The Java SDK and Paper plugin are implemented as a Maven multi-module build. The Eaglercraft client add-on is a separate browser-native module that mounts inside the game page; it does not rely on desktop Java libraries or patch the Eaglercraft client itself.
 
 ## Quick start
 
@@ -32,6 +32,7 @@ Health endpoint: `GET http://localhost:3000/api/health`
 - `npm run java:build` — build the Java SDK and Paper plugin
 - `npm run java:test` — run Java SDK tests
 - `npm run mod:build` — build the NeoForge 1.21.4 client mod
+- Eaglercraft add-on setup — see [clients/eaglercraft](clients/eaglercraft/README.md)
 
 ## Project layout
 

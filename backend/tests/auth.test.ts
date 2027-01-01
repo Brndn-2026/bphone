@@ -120,8 +120,12 @@ describe("BPhone backend", () => {
   it("returns health status", async () => {
     const started = await startTestServer();
     server = started.server;
-    const response = await fetch(`${started.baseUrl}/api/health`);
+    const response = await fetch(`${started.baseUrl}/api/health`, {
+      headers: { origin: "http://localhost:3170" }
+    });
     expect(response.status).toBe(200);
+    expect(response.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
+    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3170");
     expect(await response.json()).toEqual({ status: "ok", service: "bphone-backend" });
   });
 });

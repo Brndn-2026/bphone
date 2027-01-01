@@ -11,7 +11,9 @@ import { createServerRouter } from "./routes/servers";
 export function createApp(db: SqliteDatabase = createDatabase(config.databasePath)) {
   const app = express();
   app.disable("x-powered-by");
-  app.use(helmet());
+  app.use(helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" }
+  }));
   app.use(cors({ origin: config.corsOrigin === "*" ? true : config.corsOrigin }));
   app.use(express.json({ limit: "1mb" }));
 

@@ -1,0 +1,101 @@
+export class BPhoneApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.name = "BPhoneApiError";
+    this.status = status;
+  }
+}
+
+export class BPhoneApi {
+  constructor(baseUrl, fetchImpl = globalThis.fetch) {
+    if (typeof baseUrl !== "string" || !baseUrl.trim()) {
+      throw new TypeError("A BPhone backend URL is required");
+    }
+    if (typeof fetchImpl !== "function") {
+      throw new TypeError("Fetch is not available in this client");
+    }
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(baseUrl.trim());
+    } catch {
+      throw new TypeError("The BPhone backend URL must be an absolute HTTP(S) URL");
+    }
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      throw new TypeError("The BPhone backend URL must use HTTP or HTTPS");
+    }
+    this.baseUrl = parsedUrl.href.replace(/\/+$/, "");
+    this.fetchImpl = fetchImpl.bind(globalThis);
+    this.accessToken = null;
+  }
+
+  async health() {
+    return this.request("/api/health");
+  }
+
+  async login(identity, password) {
+    const result = await this.request("/api/auth/login", {
+      method: "POST",
+      body: { identity, password }
+    });
+    if (typeof result.accessToken !== "string" || !result.accessToken) {
+      throw new BPhoneApiError(502, "Backend returned no access token");
+    }
+    this.accessToken = result.accessToken;
+    return result;
+  }
+
+  async profile() {
+    return this.request("/api/auth/me", { authenticated: true });
+  }
+
+  async logout() {
+    try {
+      await this.request("/api/auth/logout", {
+        method: "POST",
+        authenticated: true
+      });
+    } finally {
+      this.accessToken = null;
+    }
+  }
+
+  async request(path, options = {}) {
+    const headers = {};
+    if (options.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    if (options.authenticated) {
+      if (!this.accessToken) {
+        throw new BPhoneApiError(401, "Please sign in first");
+      }
+      headers.Authorization = `Bearer ${this.accessToken}`;
+    }
+
+    let response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method: options.method ?? "GET",
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        mode: "cors",
+        credentials: "omit"
+      });
+    } catch (error) {
+      const backendOrigin = new URL(this.baseUrl).origin;
+      throw new BPhoneApiError(0, `Cannot reach the BPhone backend at ${backendOrigin}. Check the URL and connection.`);
+    }
+
+    let result;
+    if (response.status !== 204) {
+      try {
+        result = await response.json();
+      } catch {
+        throw new BPhoneApiError(response.status, "Backend returned an unreadable response");
+      }
+    }
+    if (!response.ok) {
+      throw new BPhoneApiError(response.status, result?.error ?? "BPhone request failed");
+    }
+    return result;
+  }
+}

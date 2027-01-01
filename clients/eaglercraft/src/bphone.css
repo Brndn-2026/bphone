@@ -1,0 +1,125 @@
+#bphone-eaglercraft-widget {
+  color: #f7f8fb;
+  font: 14px/1.4 system-ui, sans-serif;
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 2147483000;
+}
+
+#bphone-eaglercraft-widget *,
+#bphone-eaglercraft-widget *::before,
+#bphone-eaglercraft-widget *::after {
+  box-sizing: border-box;
+}
+
+#bphone-eaglercraft-widget button,
+#bphone-eaglercraft-widget input {
+  font: inherit;
+}
+
+#bphone-eaglercraft-widget button {
+  background: #3478f6;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  cursor: pointer;
+  min-height: 36px;
+  padding: 7px 12px;
+}
+
+#bphone-eaglercraft-widget button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+#bphone-eaglercraft-widget .bphone-launcher {
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  border-radius: 50%;
+  box-shadow: 0 4px 18px #0008;
+  font-size: 19px;
+  font-weight: 700;
+  height: 52px;
+  padding: 0;
+  width: 52px;
+}
+
+#bphone-eaglercraft-widget .bphone-panel {
+  background: #121722;
+  border: 1px solid #394253;
+  border-radius: 18px;
+  bottom: 64px;
+  box-shadow: 0 14px 42px #000a;
+  margin-bottom: 10px;
+  overflow: hidden;
+  padding: 16px;
+  position: absolute;
+  right: 0;
+  width: min(320px, calc(100vw - 32px));
+}
+
+#bphone-eaglercraft-widget .bphone-panel[hidden] {
+  display: none;
+}
+
+#bphone-eaglercraft-widget .bphone-header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin: -16px -16px 12px;
+  padding: 12px 16px;
+  background: linear-gradient(120deg, #2867e8, #783ef1);
+}
+
+#bphone-eaglercraft-widget .bphone-close {
+  background: transparent;
+  font-size: 22px;
+  min-height: 30px;
+  padding: 0 8px;
+}
+
+#bphone-eaglercraft-widget .bphone-status {
+  color: #c6cfdf;
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+
+#bphone-eaglercraft-widget .bphone-status[data-kind="error"] {
+  color: #ff9a9a;
+}
+
+#bphone-eaglercraft-widget .bphone-status[data-kind="success"] {
+  color: #92edbd;
+}
+
+#bphone-eaglercraft-widget .bphone-login {
+  display: grid;
+  gap: 10px;
+}
+
+#bphone-eaglercraft-widget input {
+  background: #202838;
+  border: 1px solid #46536b;
+  border-radius: 8px;
+  color: #fff;
+  min-height: 38px;
+  padding: 8px 10px;
+  width: 100%;
+}
+
+#bphone-eaglercraft-widget input:focus,
+#bphone-eaglercraft-widget button:focus-visible {
+  outline: 2px solid #8bb5ff;
+  outline-offset: 2px;
+}
+
+#bphone-eaglercraft-widget .bphone-account {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 0 0 2px;
+}
+
+#bphone-eaglercraft-widget .bphone-muted {
+  color: #aab4c5;
+  margin: 4px 0 12px;
+}

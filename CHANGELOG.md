@@ -8,3 +8,5 @@
 - Added JDK 21 Java SDK and Maven multi-module build.
 - Added initial Paper plugin with async registration and heartbeat support.
 - Added server credential-to-server-ID authorization enforcement.
+- Added browser-native Eaglercraft BPhone add-on with backend health and account session UI.
+- Enabled cross-origin browser API reads and corrected browser fetch binding for Eaglercraft.

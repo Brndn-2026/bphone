@@ -40,4 +40,6 @@ npm run mod:build
 
 The mod artifact is written under `java/neoforge-mod/build/libs/`.
 
+Eaglercraft is browser-based and does not load desktop Java mod JARs. Its BPhone integration is under `clients/eaglercraft`; include the module script and stylesheet in a client build that permits custom extensions. Configure backend CORS for that exact client origin before testing cross-origin requests.
+
 Manual Eaglercraft testing must include native client capability detection and transport fallback. Standard Java desktop libraries must not be assumed.
